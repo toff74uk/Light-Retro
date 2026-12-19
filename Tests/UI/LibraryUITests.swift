@@ -342,6 +342,7 @@ final class LibraryUITests: XCTestCase {
         let settings = app.buttons["open-settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
+        XCTAssertTrue(app.buttons["settings-Appearance"].waitForExistence(timeout: 8))
         app.buttons["settings-Appearance"].tap()
         let swatch = app.buttons["Light blue"]
         let preview = app.descendants(matching: .any).matching(identifier: "appearance-preview").firstMatch
@@ -369,7 +370,7 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue((portraitPreview.value as? String)?.contains("Light blue") == true)
         attach("Appearance-portrait")
         XCTAssertFalse(app.buttons["Preview screensaver"].exists)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["appearance-save"].tap()
         app.buttons["settings-Screensaver"].tap()
         let show = app.buttons["Preview screensaver"]
         XCTAssertTrue(show.waitForExistence(timeout: 5))
@@ -409,7 +410,7 @@ final class LibraryUITests: XCTestCase {
         moveUp.tap()
         XCTAssertLessThan(fbneo.frame.midY, mame.frame.midY)
         attach("System-order")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["browsing-save"].tap()
         app.buttons["save-exit"].tap()
         let first = app.buttons["nav-FinalBurn Neo"]
         XCTAssertTrue(first.waitForExistence(timeout: 5))
@@ -435,7 +436,7 @@ final class LibraryUITests: XCTestCase {
             categories.label == "Show categories"
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [switched], timeout: 6), .completed)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["browsing-save"].tap()
         app.buttons["save-exit"].tap()
 
         // Verify actual landscape column rendering in a fresh landscape

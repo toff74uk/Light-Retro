@@ -8,6 +8,8 @@ Native SwiftUI + libretro port (iOS 17 or newer) of Light Retro Android 2.10. Th
 
 ## Version 0.4 on iPhone
 
+**Settings.** Both iPhone apps start with Appearance, Profiles, Customise browsing, Screensaver and Folder setup. The next three tools are app-specific. Updates and About finish the grid. Appearance and Customise browsing keep a draft until you choose Save. Cancel or going back discards the draft. Appearance has a live preview, a text contrast check and a reset that only takes effect on Save. In Customise browsing, use the arrows or hold a row to move a system. Screensaver timing applies immediately. Profiles here keep games and progress separate for each player.
+
 **Portrait play.** The game starts inside the iPhone safe area, below the notch or Dynamic Island. A separate row holds system keys and menu actions. The main controls sit near the bottom, clear of the home indicator. In **Controls**, try D-pad for platform games or continuous finger movement for shooters. Choose action buttons on the left or right, raise the controls and enlarge the buttons. A new profile follows its navigation handedness until you choose a side. Arcade button counts are remembered per game.
 
 **While playing.** Use **Settings** to see the time of each save, change disks or turn on muted 2× fast-forward. Actual speed depends on the phone and game. Tap the 2× indicator to return to normal. The app asks before overwriting a manual save. **Exit** protects the automatic resume point if you have not decided whether to resume yet.

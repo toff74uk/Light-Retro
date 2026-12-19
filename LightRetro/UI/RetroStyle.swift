@@ -75,12 +75,12 @@ struct RetroTile: View {
         let palette = RetroPalette(profile: store.profile)
         Button(action: action) {
             VStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 24, weight: .light)).foregroundStyle(.orange)
-                    .frame(width: 43, height: 43).background(Color(red: 0.08, green: 0.14, blue: 0.19), in: RoundedRectangle(cornerRadius: 8))
+                Image(systemName: symbol).font(.system(size: 22, weight: .regular)).foregroundStyle(LightChrome.orange)
+                    .frame(width: 43, height: 43).background(LightChrome.key, in: RoundedRectangle(cornerRadius: 8))
                 Text(title).font(.system(size: 12, weight: .semibold)).multilineTextAlignment(.center).lineLimit(2).frame(height: 31)
             }.frame(maxWidth: .infinity).padding(.vertical, 9).foregroundStyle(palette.text)
-                .background(selected ? palette.selected : palette.tile)
-                .overlay(Rectangle().stroke(selected ? palette.text : .clear, lineWidth: 1.5))
+                .background(selected ? palette.selected : palette.tile, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? palette.text : .clear, lineWidth: 1.5))
         }.buttonStyle(.plain).accessibilityIdentifier("settings-" + title)
     }
 }

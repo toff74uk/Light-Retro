@@ -2,75 +2,124 @@ import SwiftUI
 
 struct AppearanceView: View {
     @EnvironmentObject private var store: LibraryStore
-    @State private var strength: Double?
-    @State private var brightness: Double?
+
+    var body: some View {
+        AppearanceEditor(profile: store.profile)
+            .id(store.profile.id)
+    }
+}
+
+private struct AppearanceEditor: View {
+    @EnvironmentObject private var store: LibraryStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: AppearanceDraft
+    private let player: UUID
+
+    init(profile: PlayerProfile) {
+        player = profile.id
+        _draft = State(initialValue: AppearanceDraft(profile: profile))
+    }
 
     private var previewProfile: PlayerProfile {
         var profile = store.profile
-        if let strength { profile.colourStrength = strength }
-        if let brightness { profile.brightness = brightness }
+        draft.apply(to: &profile)
         return profile
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            let narrow = geometry.size.width < 600
-            HStack(alignment: .top, spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Brand colour").font(.headline)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 2)], spacing: 2) {
-                            ForEach(RetroPalette.colours, id: \.1) { name, hex in
-                                swatch(name: name, hex: hex)
+        let profile = previewProfile
+        let palette = RetroPalette(profile: profile)
+        VStack(spacing: 0) {
+            GeometryReader { geometry in
+                let narrow = geometry.size.width < 600
+                let left = min(420, geometry.size.width * (narrow ? 0.50 : 0.52))
+                let padding: CGFloat = narrow ? 8 : 12
+                HStack(alignment: .top, spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            colourChoices(hex: palette.baseHex, width: left - 2 * padding)
+                            adjustment("Colour strength", value: $draft.strength, range: 0...1)
+                            adjustment("Brightness", value: $draft.brightness, range: 0.3...1)
+                            textChoice
+                            Divider()
+                            Text("Layout").font(.headline)
+                            Toggle("Left-handed navigation", isOn: $draft.leftHanded)
+                            Toggle("Compact game tiles", isOn: $draft.compactTiles)
+                            Toggle("Show categories column", isOn: $draft.showCategories)
+                            Divider()
+                            Button {
+                                draft = AppearanceDraft()
+                            } label: {
+                                Label("Reset appearance", systemImage: "arrow.counterclockwise")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("appearance-reset")
+                            .accessibilityHint("Preview the original colours and layout. Save to keep them.")
                         }
-                        adjustment("Strength", key: \.colourStrength, draft: $strength, range: 0...1)
-                        adjustment("Brightness", key: \.brightness, draft: $brightness, range: 0.3...1)
-                        Toggle("Dark text", isOn: Binding(get: { store.profile.darkText ?? false }, set: { value in
-                            store.updateProfile { $0.darkText = value }
-                        }))
-                        Divider()
-                        Text("Layout").font(.headline)
-                        Toggle("Left-handed navigation", isOn: Binding(get: { store.profile.leftHanded }, set: { value in
-                            store.updateProfile { $0.leftHanded = value }
-                        }))
-                        Toggle("Compact game tiles", isOn: Binding(get: { store.profile.compactTiles ?? true }, set: { value in
-                            store.updateProfile { $0.compactTiles = value }
-                        }))
-                        Toggle("Show categories column", isOn: Binding(get: { store.profile.showCategoryColumn ?? true }, set: { value in
-                            store.updateProfile { $0.showCategoryColumn = value }
-                        }))
+                        .font(.subheadline)
+                        .padding(padding)
                     }
-                    .padding(narrow ? 10 : 16)
+                    .frame(width: left)
+                    Divider()
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Library preview").font(.headline)
+                            LibraryAppearancePreview(profile: profile, games: store.data.games, narrow: narrow)
+                            contrastAdvice(palette.contrast)
+                        }
+                        .padding(padding)
+                        .frame(maxWidth: 560, alignment: .leading)
+                        .frame(maxWidth: .infinity)
+                    }
                 }
-                .frame(width: geometry.size.width * (narrow ? 0.50 : 0.45))
-                Divider()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Library preview").font(.headline)
-                        LibraryAppearancePreview(profile: previewProfile, games: store.data.games, narrow: narrow)
-                    }
-                    .padding(narrow ? 8 : 16)
-                    .frame(maxWidth: 560, alignment: .leading)
-                    .frame(maxWidth: .infinity)
+            }
+            Divider()
+            actions
+        }
+        .foregroundStyle(.white)
+        .tint(LightChrome.orange)
+        .background(LightChrome.key.ignoresSafeArea())
+    }
+
+    private func colourChoices(hex: String, width: CGFloat) -> some View {
+        let columns = min(8, max(3, Int(width / 44)))
+        let name = RetroPalette.colours.first { $0.1 == hex }?.0 ?? "#\(hex)"
+        return VStack(alignment: .leading, spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text("Brand colour").font(.headline).fixedSize()
+                    Spacer(minLength: 6)
+                    Text(name).foregroundStyle(.secondary).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Brand colour").font(.headline)
+                    Text(name).foregroundStyle(.secondary)
+                }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: columns), spacing: 0) {
+                ForEach(RetroPalette.colours, id: \.1) { colour, value in
+                    swatch(name: colour, hex: value, selected: hex == value)
                 }
             }
         }
     }
 
-    private func swatch(name: String, hex: String) -> some View {
-        let selected = RetroPalette(profile: store.profile).baseHex == hex
-        return Button { store.updateProfile { $0.colourHex = hex } } label: {
-            RoundedRectangle(cornerRadius: 7)
+    private func swatch(name: String, hex: String, selected: Bool) -> some View {
+        Button {
+            draft.colourHex = hex
+        } label: {
+            RoundedRectangle(cornerRadius: 6)
                 .fill(Color(uiColor: RetroPalette.swatch(hex)))
-                .frame(height: 36)
                 .overlay {
                     if selected {
                         Image(systemName: "checkmark.circle.fill")
+                            .font(.title3.bold())
                             .symbolRenderingMode(.palette).foregroundStyle(.white, .black)
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .padding(3)
+                .frame(height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -78,24 +127,113 @@ struct AppearanceView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func adjustment(_ title: String, key: WritableKeyPath<PlayerProfile, Double?>,
-                            draft: Binding<Double?>, range: ClosedRange<Double>) -> some View {
-        let value = Binding<Double>(get: { draft.wrappedValue ?? store.profile[keyPath: key] ?? 1 },
-                                    set: { newValue in
-            if draft.wrappedValue != nil { draft.wrappedValue = newValue }
-            else { store.updateProfile { $0[keyPath: key] = newValue } }
-        })
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-            Slider(value: value, in: range, onEditingChanged: { editing in
-                if editing { draft.wrappedValue = value.wrappedValue }
-                else if let final = draft.wrappedValue {
-                    store.updateProfile { $0[keyPath: key] = final }
-                    draft.wrappedValue = nil
-                }
-            })
-            .accessibilityLabel(title)
+    private func adjustment(_ title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
+        let percentage = "\(Int((value.wrappedValue * 100).rounded()))%"
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(title)
+                Spacer(minLength: 0)
+                Text(percentage).font(.caption.weight(.semibold)).monospacedDigit().fixedSize()
+            }
+            .accessibilityHidden(true)
+            Slider(value: value, in: range, step: 0.01)
+                .frame(minHeight: 44)
+                .accessibilityLabel(title)
+                .accessibilityValue(percentage)
         }
+    }
+
+    private var textChoice: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                textOption(false, "White text")
+                textOption(true, "Dark text")
+            }
+            VStack(spacing: 6) {
+                textOption(false, "White text")
+                textOption(true, "Dark text")
+            }
+        }
+    }
+
+    private func textOption(_ dark: Bool, _ title: String) -> some View {
+        let selected = draft.darkText == dark
+        return Button {
+            draft.darkText = dark
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? LightChrome.orange : Color.secondary)
+                Text(title)
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func contrastAdvice(_ contrast: AppearanceContrast) -> some View {
+        let ratio = contrast.ratio(darkText: draft.darkText)
+        let improved = contrast.prefersDarkText != draft.darkText
+        return VStack(alignment: .leading, spacing: 5) {
+            Label(ratio >= 4.5 ? "Good text contrast" : "Low text contrast",
+                  systemImage: ratio >= 4.5 ? "checkmark.circle" : "circle.lefthalf.filled")
+                .font(.subheadline.weight(.semibold))
+            if improved {
+                Button {
+                    draft.darkText = contrast.prefersDarkText
+                } label: {
+                    Text(contrast.prefersDarkText ? "Use dark text" : "Use white text")
+                        .font(.subheadline.bold())
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("appearance-contrast-fix")
+            } else if ratio < 4.5 {
+                Text(draft.darkText ? "Try less colour strength or more brightness." : "Try lowering brightness.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var actions: some View {
+        HStack(spacing: 10) {
+            Button { dismiss() } label: {
+                Text("Cancel").frame(maxWidth: .infinity, minHeight: 44)
+                    .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+            }
+            .accessibilityIdentifier("appearance-cancel")
+            Button {
+                guard store.profile.id == player else { dismiss(); return }
+                store.updateProfile { profile in draft.apply(to: &profile) }
+                dismiss()
+            } label: {
+                Text("Save").frame(maxWidth: .infinity, minHeight: 44)
+                    .foregroundStyle(.black)
+                    .background(LightChrome.orange, in: RoundedRectangle(cornerRadius: 8))
+            }
+            .accessibilityIdentifier("appearance-save")
+        }
+        .font(.headline)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+}
+
+extension RetroPalette {
+    var contrast: AppearanceContrast {
+        let surfaces = [tone(), tone(0.98, saturation: 1.25), tile, selected]
+        return AppearanceContrast(surfaces: surfaces.map { colour in
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+            UIColor(colour).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+            return AppearanceContrast.luminance(red: Double(red), green: Double(green), blue: Double(blue))
+        })
     }
 }
 
@@ -114,6 +252,15 @@ private struct LibraryAppearancePreview: View {
         return games.prefix(4).map { ($0.displayTitle, $0.system) }
     }
 
+    private var previewValue: String {
+        let colour = RetroPalette.colours.first { $0.1 == palette.baseHex }?.0 ?? profile.theme
+        return [colour, profile.darkText == true ? "dark text" : "white text",
+                profile.leftHanded ? "navigation right" : "navigation left",
+                (profile.compactTiles ?? true) ? "compact tiles" : "large tiles",
+                (profile.showCategoryColumn ?? true) ? "categories visible" : "categories hidden"]
+            .joined(separator: ", ")
+    }
+
     var body: some View {
         let compact = profile.compactTiles ?? true
         let columns = compact ? (narrow ? 2 : 3) : (narrow ? 1 : 2)
@@ -128,8 +275,13 @@ private struct LibraryAppearancePreview: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns), spacing: 4) {
                     ForEach(Array(tiles.enumerated()), id: \.offset) { index, tile in
                         VStack(spacing: 2) {
-                            SystemMark(system: tile.system)
-                                .frame(height: compact ? 20 : 32)
+                            if let image = UIImage(named: "system_" + tile.system.rawValue) {
+                                Image(uiImage: image).resizable().scaledToFit()
+                                    .frame(height: compact ? 20 : 32)
+                            } else {
+                                Image(systemName: tile.system.isComputer ? "keyboard" : "gamecontroller")
+                                    .resizable().scaledToFit().frame(height: compact ? 20 : 32)
+                            }
                             Text(tile.title).font(.system(size: narrow ? 9 : 11, weight: .semibold))
                                 .lineLimit(2).multilineTextAlignment(.center)
                                 .frame(maxWidth: .infinity, minHeight: narrow ? 22 : 28)
@@ -152,7 +304,7 @@ private struct LibraryAppearancePreview: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Library preview")
-        .accessibilityValue("\(RetroPalette.colours.first { $0.1 == palette.baseHex }?.0 ?? profile.theme), \(profile.leftHanded ? "navigation right" : "navigation left"), \(compact ? "compact tiles" : "large tiles"), \((profile.showCategoryColumn ?? true) ? "categories visible" : "categories hidden")")
+        .accessibilityValue(previewValue)
         .accessibilityIdentifier("appearance-preview")
     }
 

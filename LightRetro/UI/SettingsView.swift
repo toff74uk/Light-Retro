@@ -1,7 +1,16 @@
 import SwiftUI
 
 private enum SettingsPage: String, CaseIterable, Hashable {
-    case appearance = "Appearance", profiles = "Profiles", browsing = "Customise browsing", folders = "Folder setup", artwork = "Artwork & descriptions", bios = "BIOS & resources", controller = "Controller test", screensaver = "Screensaver", updates = "Updates", about = "About"
+    case appearance = "Appearance"
+    case profiles = "Profiles"
+    case browsing = "Customise browsing"
+    case screensaver = "Screensaver"
+    case folders = "Folder setup"
+    case controller = "Controls"
+    case artwork = "Artwork & descriptions"
+    case bios = "BIOS & resources"
+    case updates = "Updates"
+    case about = "About"
     var icon: String {
         switch self {
         case .appearance: return "paintpalette"
@@ -26,6 +35,10 @@ struct SettingsView: View {
     @State private var selected = 0
     @State private var previewingScreensaver = false
     @State private var columns = 5
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        return (info?["CFBundleShortVersionString"] as? String ?? "0.4") + " (" + (info?["CFBundleVersion"] as? String ?? "1") + ")"
+    }
     var body: some View {
         NavigationStack(path: $path) {
             GeometryReader { geometry in
@@ -34,17 +47,22 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 24) {
                         Image("Brand").resizable().scaledToFit().frame(width: 100, height: 54)
-                        VStack(alignment: .leading, spacing: 4) { Text("Settings").font(.title2.bold()); Text("Make Light Retro yours.").font(.caption) }
+                        VStack(alignment: .leading, spacing: 4) { Text("Settings").font(.title2.bold()); Text("Light Retro  ·  " + version).font(.caption) }
                         Spacer()
                     }
-                    ScrollView {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: count), spacing: 8) {
-                            ForEach(Array(SettingsPage.allCases.enumerated()), id: \.element) { index, page in
-                                RetroTile(title: page.rawValue, symbol: page.icon, selected: selected == index) { selected = index; path.append(page) }
-                            }
-                        }.padding(2)
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: count), spacing: 8) {
+                                ForEach(Array(SettingsPage.allCases.enumerated()), id: \.element) { index, page in
+                                    RetroTile(title: page.rawValue, symbol: page.icon, selected: selected == index) {
+                                        selected = index
+                                        path.append(page)
+                                    }.id(index)
+                                }
+                            }.padding(2)
+                        }.onChange(of: selected) { _, index in proxy.scrollTo(index) }
                     }
-                    Button { store.persist(); dismiss() } label: { Label("Save & Exit", systemImage: "checkmark").font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 44).background(palette.selected) }
+                    Button { store.persist(); dismiss() } label: { Label("Save & Exit", systemImage: "checkmark").font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 44).background(palette.selected, in: RoundedRectangle(cornerRadius: 8)) }
                         .buttonStyle(.plain).accessibilityIdentifier("save-exit")
                 }.padding(14).foregroundStyle(palette.text).background(palette.background.ignoresSafeArea())
                     .onAppear { columns = count }.onChange(of: count) { columns = $0 }
@@ -72,67 +90,7 @@ struct SettingsView: View {
         case .appearance: AppearanceView()
         case .profiles: ProfilesView()
         case .folders: FolderSetupView()
-        case .browsing:
-            Form {
-                Section("Game tiles") {
-                    Toggle("Compact tiles", isOn: profileBinding(\.compactTiles, default: true))
-                    Button {
-                        store.updateProfile { profile in
-                            profile.showCategoryColumn = !(profile.showCategoryColumn ?? true)
-                        }
-                    } label: {
-                        HStack {
-                            Label("Categories column", systemImage: "rectangle.split.2x1")
-                            Spacer()
-                            Text((store.profile.showCategoryColumn ?? true) ? "Show" : "Hide")
-                                .fontWeight(.semibold)
-                            Image(systemName: (store.profile.showCategoryColumn ?? true) ? "eye" : "eye.slash")
-                        }
-                    }
-                    .accessibilityIdentifier("categories-column-toggle")
-                    .accessibilityLabel((store.profile.showCategoryColumn ?? true) ? "Hide categories" : "Show categories")
-                    Text("Turn the second column off for wider game tiles. Search remains available.").font(.footnote)
-                }
-                Section {
-                    ForEach(Array(store.profile.orderedSystems.enumerated()), id: \.element) { index, system in
-                        HStack(spacing: 8) {
-                            Toggle(system.title, isOn: Binding(
-                                get: { !(store.profile.hiddenSystems ?? []).contains(system) },
-                                set: { visible in
-                                    store.updateProfile { profile in
-                                        var hidden = profile.hiddenSystems ?? []
-                                        if visible { hidden.remove(system) } else { hidden.insert(system) }
-                                        profile.hiddenSystems = hidden
-                                    }
-                                }
-                            ))
-                            Button {
-                                store.updateProfile { $0.moveSystem(system, offset: -1) }
-                            } label: {
-                                Image(systemName: "arrow.up.circle.fill")
-                            }
-                            .disabled(index == 0)
-                            .accessibilityLabel("Move \(system.title) up")
-                            .accessibilityIdentifier("move-system-up-\(system.rawValue)")
-                            Button {
-                                store.updateProfile { $0.moveSystem(system, offset: 1) }
-                            } label: {
-                                Image(systemName: "arrow.down.circle.fill")
-                            }
-                            .disabled(index == store.profile.orderedSystems.count - 1)
-                            .accessibilityLabel("Move \(system.title) down")
-                            .accessibilityIdentifier("move-system-down-\(system.rawValue)")
-                        }
-                        .buttonStyle(.borderless)
-                    }
-
-                } header: {
-                    Text("System order & visibility")
-                } footer: {
-                    Text("Use the up/down arrows to change system order. Hidden systems keep their games and saves.")
-                }
-            }
-
+        case .browsing: BrowsingPreferences(profile: store.profile).id(store.profile.id)
         case .artwork:
             Form {
                 Section {
@@ -168,7 +126,7 @@ struct SettingsView: View {
         case .screensaver:
             Form {
                 Picker("Start after", selection: profileBinding(\.screensaverMinutes, default: 0)) {
-                    Text("Off").tag(0); Text("2 minutes").tag(2); Text("5 minutes").tag(5); Text("10 minutes").tag(10)
+                    Text("Off").tag(0); Text("2 minutes").tag(2); Text("5 minutes").tag(5); Text("10 minutes").tag(10); Text("15 minutes").tag(15)
                 }
                 Section("Animated preview") {
                     ScreensaverView(onWake: {}, isPreview: true)
