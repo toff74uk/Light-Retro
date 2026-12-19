@@ -47,7 +47,7 @@ No commercial ROMs, BIOS images or personal credentials are included. The applic
 
 ## Build
 
-Every push runs library/scanner/metadata/migration, archive safety and audio/video regression tests, compiles the iPhone application, runs native simulator UI checks in portrait and landscape, builds the eleven emulator cores from pinned source, then verifies a complete unsigned bundle. Nothing is uploaded to Apple automatically.
+Every push runs library/scanner/metadata/migration, archive safety and audio/video regression tests, compiles the iPhone application, runs native simulator UI checks in portrait and landscape, builds the eleven emulator cores from pinned source, then verifies a complete unsigned bundle. Feature branches do not upload to Apple. If a cache has expired, the two expensive arcade engines can be restored from the previous verified main build when their pinned inputs, Xcode version and archive hash match. Otherwise they rebuild from source.
 
 The application, bundle verification and TestFlight archive use Xcode 27.2 and the iOS 27.2 SDK on an Apple Silicon runner. UI tests run on the iOS 27.2 simulator. The minimum supported iOS version remains 17.0. Emulator frameworks retain their tested Xcode 26 toolchain and cache; the final app bundle must report an iOS 27 or newer SDK before upload.
 

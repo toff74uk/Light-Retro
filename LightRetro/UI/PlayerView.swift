@@ -424,6 +424,7 @@ struct PlayerView: View {
                 if activeSystem != .sg { SystemKey(label: start, id: 3, width: 52) }
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("game-system-keys")
     }
 
@@ -735,8 +736,8 @@ private struct PadKey: View {
             }
             .frame(width: width, height: height)
             .overlay { TouchButtonSurface(change: change) }
-            .accessibilityAction { change(true); change(false) }
             .accessibilityElement(children: .ignore)
+            .accessibilityAction { change(true); change(false) }
             .accessibilityLabel(label).accessibilityAddTraits(.isButton)
             .onDisappear { change(false) }
     }

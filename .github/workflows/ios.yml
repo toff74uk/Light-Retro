@@ -81,6 +81,9 @@ jobs:
           if-no-files-found: ignore
 
   cores:
+    permissions:
+      contents: read
+      actions: read
     name: Build ${{ matrix.core }} for iPhone
     runs-on: macos-15-intel
     timeout-minutes: 360
@@ -100,8 +103,14 @@ jobs:
         with:
           path: Frameworks/${{ matrix.core }}.framework
           key: ${{ steps.recipe.outputs.key }}
+      - name: Restore unchanged arcade engines from the verified main build
+        id: arcade
+        if: steps.cache.outputs.cache-hit != 'true' && (matrix.core == 'mamearcade' || matrix.core == 'fbneo')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ci/restore_arcade.py '${{ matrix.core }}' >> "$GITHUB_OUTPUT"
       - name: Build pinned source
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' && steps.arcade.outputs.restored != 'true'
         run: |
           python3 ci/build_core.py '${{ matrix.core }}' > core.log 2>&1 || { tail -100 core.log; exit 1; }
           tail -3 core.log

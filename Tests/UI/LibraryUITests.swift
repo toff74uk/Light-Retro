@@ -196,6 +196,39 @@ final class LibraryUITests: XCTestCase {
         attach("Landscape-new-controls")
     }
 
+    func testPortraitActionSideAndRaisedDPad() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-preview", "--paused-game", "--ui-layout-check"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        let fighter = app.buttons["game-sf2"]
+        XCTAssertTrue(fighter.waitForExistence(timeout: 20))
+        fighter.tap()
+        app.buttons["play-selected"].tap()
+        app.buttons["settings-resume"].tap()
+        app.buttons["game-controls"].tap()
+        let type = app.descendants(matching: .any).matching(identifier: "joypad-type").firstMatch
+        XCTAssertTrue(type.waitForExistence(timeout: 10))
+        type.tap()
+        app.buttons["D-pad"].tap()
+        let actions = app.switches["actions-left"].firstMatch
+        XCTAssertTrue(actions.waitForExistence(timeout: 10))
+        if (actions.value as? String) != "1" { actions.tap() }
+        let raised = app.switches["Raise controls"].firstMatch
+        if (raised.value as? String) != "1" { raised.tap() }
+        app.buttons["controls-done"].tap()
+        let stick = app.descendants(matching: .any).matching(identifier: "pad-stick").firstMatch
+        let action = app.descendants(matching: .any).matching(identifier: "pad-3").firstMatch
+        XCTAssertTrue(stick.waitForExistence(timeout: 10))
+        XCTAssertEqual(stick.label, "D-pad")
+        XCTAssertLessThan(action.frame.maxX, stick.frame.minX)
+        XCTAssertGreaterThanOrEqual(action.frame.width, 44)
+        XCTAssertLessThanOrEqual(stick.frame.maxY, app.frame.maxY - 44)
+        let video = app.descendants(matching: .any).matching(identifier: "game-viewport").firstMatch
+        verifyPortraitInsets(app, video)
+        attach("Portrait-left-handed-D-pad")
+    }
+
     func testConsoleSetupReturnsToTheGame() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-preview", "--paused-game"]
