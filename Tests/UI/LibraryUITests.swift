@@ -326,9 +326,16 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Profiles"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Player 1"].exists)
         let newName = app.textFields["profile-new-name"]
-        XCTAssertTrue(newName.exists)
+        XCTAssertTrue(newName.waitForExistence(timeout: 10))
+        XCTAssertTrue(newName.isHittable)
         newName.tap()
+        // A cold simulator can take several seconds to launch the keyboard
+        // service. A hardware keyboard can leave the on-screen keys hidden.
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 8) {
+            newName.tap()
+        }
         newName.typeText("Guest")
+        XCTAssertEqual(newName.value as? String, "Guest")
         app.buttons["profile-add"].tap()
         XCTAssertTrue(app.buttons["Guest"].waitForExistence(timeout: 5))
         app.buttons["Player 1"].tap()

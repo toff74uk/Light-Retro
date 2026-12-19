@@ -233,12 +233,44 @@ struct ProfilesView: View {
     @EnvironmentObject private var store: LibraryStore
     @State private var name = ""
     @State private var rename = ""
+    private enum Field { case newPlayer, currentPlayer }
+    @FocusState private var editing: Field?
+
+    private func addPlayer() {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        editing = nil
+        store.addProfile(name)
+        name = ""
+        rename = store.profile.name
+    }
+
+    private func saveName() {
+        let value = rename.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        editing = nil
+        rename = String(value.prefix(40))
+        store.updateProfile { $0.name = rename }
+    }
+
+    private func nameField(_ text: Binding<String>, _ field: Field, submit: @escaping () -> Void) -> some View {
+        TextField("Name", text: text)
+            .focused($editing, equals: field)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.words)
+            .submitLabel(.done)
+            .onSubmit(submit)
+            .accessibilityIdentifier(field == .newPlayer ? "profile-new-name" : "profile-rename")
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .onTapGesture { editing = field }
+    }
 
     var body: some View {
         Form {
             Section("Who's playing?") {
                 ForEach(store.data.profiles) { player in
                     Button {
+                        editing = nil
                         store.selectProfile(player.id)
                         rename = store.profile.name
                     } label: {
@@ -255,21 +287,14 @@ struct ProfilesView: View {
                 }
             }
             Section("New player") {
-                TextField("Name", text: $name).accessibilityIdentifier("profile-new-name")
-                Button("Add player") {
-                    store.addProfile(name)
-                    name = ""
-                    rename = store.profile.name
-                }
+                nameField($name, .newPlayer, submit: addPlayer)
+                Button("Add player", action: addPlayer)
                 .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("profile-add")
             }
             Section("Rename current player") {
-                TextField("Name", text: $rename).accessibilityIdentifier("profile-rename")
-                Button("Save name") {
-                    let value = rename.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !value.isEmpty { store.updateProfile { $0.name = String(value.prefix(40)) } }
-                }
+                nameField($rename, .currentPlayer, submit: saveName)
+                Button("Save name", action: saveName)
                 .disabled(rename.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             Section {
