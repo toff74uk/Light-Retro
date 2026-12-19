@@ -19,11 +19,11 @@ struct AddGamesView: View {
                         .disabled(store.busy).accessibilityIdentifier("choose-folder")
                     Text("Includes subfolders and keeps the ROMs in their original location. Select the folder in Files, then tap Open.").font(.footnote)
                     if let system { Text(system.help).font(.footnote).foregroundStyle(.secondary) }
-                    else { Text("Name system folders MAME, FBNeo, NES, N64, SNES, Mega Drive, PC Engine or PCE CD. Arcade sets with a matching CHD use MAME. Keep the CHD in the game or parent set folder beside the ZIP. Other arcade sets follow the Android FBNeo list. Select a system above to override automatic routing.").font(.footnote).foregroundStyle(.secondary) }
+                    else { Text("Use a named folder for each system, especially for ZIPs. Examples include Amiga, C64, BBC Micro, GBA, Game Gear and Master System. Keep arcade CHDs in a game or parent folder beside the ZIP. Select a system above to see file types and setup tips.").font(.footnote).foregroundStyle(.secondary) }
                 }
                 Section("Or add individual files") {
                     Button("Import files…", systemImage: "doc.badge.plus") { pickFiles = true }.disabled(system == nil || system == .pcecd || store.busy)
-                    Text(system == nil ? "Choose a system above to import individual ROM files." : "Imported files are copied into Light Retro. CD games and arcade sets with companions work best from a linked folder.").font(.footnote).foregroundStyle(.secondary)
+                    Text(system == nil ? "Choose a system above to import individual ROM files." : "Imported files are copied into Light Retro. For multi-disk games, link the folder with a plain M3U playlist and the disks. Light Retro keeps a separate working copy of computer disks for each player.").font(.footnote).foregroundStyle(.secondary)
                 }
                 if !store.scanStatus.isEmpty {
                     Section("Scan progress") { if store.busy { ProgressView() }; Text(store.scanStatus).font(.footnote) }

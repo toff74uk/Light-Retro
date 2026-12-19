@@ -1,0 +1,14 @@
+b2
+GPL-3.0
+BBC Micro Model B. Tom Seddon and Zoltan Balogh.
+See Light-Retro-GPL-3.0.txt. This build replaces embedded ROMs with the player's
+own OS, BASIC II and 1770 DFS. The patch also checks disk loads, resets inputs,
+restarts the disk on reset, releases resources and disables unsupported states.
+
+Exact upstream source
+https://github.com/zoltanvb/b2-libretro/tree/13a9eb9d3c1edf84c0af79f009050a3a9a3a0a09
+
+Light Retro build files and local changes
+ci/build_core.py
+ci/cores.json
+ci/patches/b2-user-bios.patch

@@ -128,7 +128,7 @@ private struct LibraryAppearancePreview: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns), spacing: 4) {
                     ForEach(Array(tiles.enumerated()), id: \.offset) { index, tile in
                         VStack(spacing: 2) {
-                            Image("system_" + tile.system.rawValue).resizable().scaledToFit()
+                            SystemMark(system: tile.system)
                                 .frame(height: compact ? 20 : 32)
                             Text(tile.title).font(.system(size: narrow ? 9 : 11, weight: .semibold))
                                 .lineLimit(2).multilineTextAlignment(.center)

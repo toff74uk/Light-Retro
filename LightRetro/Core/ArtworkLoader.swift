@@ -70,13 +70,16 @@ actor ArtworkLoader {
         let access = root.startAccessingSecurityScopedResource(); defer { if access { root.stopAccessingSecurityScopedResource() } }
         let parent = (game.relativePath as NSString).deletingLastPathComponent
         var paths = [game.localArtworkPath].compactMap { $0 }
-        for dir in [parent, parent + "/covers", parent + "/images", "covers", "artwork", "images"] {
-            for name in [game.romStem, game.catalogueTitle ?? game.title, game.displayTitle] {
+        let local = parent.isEmpty ? [""] : [parent, parent + "/covers", parent + "/images", parent + "/artwork"]
+        let names = [game.romStem, game.catalogueTitle ?? game.title, game.displayTitle]
+        for dir in local + ["covers", "artwork", "images"] {
+            for name in names {
                 for ext in ["png", "jpg", "jpeg"] { paths.append((dir.isEmpty ? "" : dir + "/") + name + "." + ext) }
             }
         }
         let base = root.resolvingSymlinksInPath().standardizedFileURL.pathComponents
-        for path in paths where LibraryRules.safeRelativePath(path) {
+        var tried = Set<String>()
+        for path in paths where tried.insert(path).inserted && LibraryRules.safeRelativePath(path) {
             let url = root.appendingPathComponent(path).resolvingSymlinksInPath().standardizedFileURL
             guard url.pathComponents.starts(with: base), let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 20_000_000,
                   let bytes = try? Data(contentsOf: url), let image = Self.thumbnail(bytes) else { continue }

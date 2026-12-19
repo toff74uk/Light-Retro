@@ -27,10 +27,29 @@ class CoreBuildTests(unittest.TestCase):
             self.assertIn(flag,cmd)
         self.assertTrue(any("-isysroot '/SDK with space'" in a for a in cmd))
     def test_every_core_is_pinned_and_patch_present(self):
-        self.assertEqual(len(CORES),7)
+        self.assertEqual(set(CORES), {
+            'fceumm', 'snes9x', 'genesis_plus_gx', 'mednafen_pce_fast',
+            'fbneo', 'mamearcade', 'mupen64plus_next', 'puae', 'vice_x64', 'b2', 'mgba'
+        })
         for core in CORES.values():
             self.assertRegex(core['commit'],r'^[0-9a-f]{40}$')
             for patch in core.get('patches',[]):self.assertTrue((ROOT/patch).is_file())
+    def test_computer_and_handheld_targets(self):
+        for name in ('b2', 'puae', 'vice_x64', 'mgba'):
+            core = CORES[name]
+            command = build.build_command(core, '/iPhoneOS SDK', 8)
+            self.assertIn('platform=ios-arm64', command)
+            self.assertIn('MINVERSION=-miphoneos-version-min=17.0', command)
+            self.assertIn('IOSSDK=/iPhoneOS SDK', command)
+            self.assertTrue(any("clang++ -target arm64-apple-ios17.0" in arg for arg in command))
+            notice = ROOT / 'LightRetro/Resources/Licenses' / (name + '-SOURCE.txt')
+            self.assertIn(core['commit'], notice.read_text())
+        self.assertIn('EMUTYPE=x64', CORES['vice_x64']['make_args'])
+        self.assertEqual(CORES['b2']['directory'], 'src/libretro')
+        mgba = CORES['mgba']
+        recipe = ROOT / '.cores/mgba' / mgba['makefile']
+        self.assertEqual(recipe.resolve(), ROOT / 'ci/mgba.mk')
+        self.assertIn('ci/mgba.mk', mgba['recipe_files'])
     def test_worker_limit_on_small_machine(self):
         cmd=build.build_command(CORES['mupen64plus_next'],'/sdk',1)
         self.assertEqual(cmd[cmd.index('-j')+1],'1')

@@ -1,0 +1,157 @@
+diff --git a/src/libretro/core.cpp b/src/libretro/core.cpp
+index 556204a..1b5e1ce 100644
+--- a/src/libretro/core.cpp
++++ b/src/libretro/core.cpp
+@@ -85,2 +85,3 @@ other QoL
+ */
++#include <algorithm>
+ #include <stdio.h>
+@@ -100,3 +101,17 @@ other QoL
+ #include "../shared/h/shared/path.h"
+-#include "roms.hpp"
++// Light Retro: do not compile the upstream embedded ROMs into this framework.
++using Firmware = std::array<unsigned char, 16384>;
++static Firmware writeable_ROM{}, OS12_ROM{}, Acorn1770DFS_ROM{}, BASIC2_ROM{};
++
++static bool readFirmware(const char *directory, const char *name, Firmware &bytes)
++{
++  if (!directory || !*directory) return false;
++  const auto path = std::string(directory) + "/" + name;
++  FILE *fp = fopen(path.c_str(), "rb");
++  if (!fp) return false;
++  const bool ok = fread(bytes.data(), 1, bytes.size(), fp) == bytes.size()
++      && fgetc(fp) == EOF && !ferror(fp);
++  fclose(fp);
++  return ok;
++}
+ #include "core.h"
+@@ -351,3 +366,3 @@ static void check_variables(void)
+     } else {
+-      log_cb(RETRO_LOG_ERROR, "Controller map error %s: %s\n", option_key.c_str(),var.value );
++      var.value = "None";
+     }
+@@ -411,3 +426,3 @@ static bool replace_image_index_cb(unsigned index,
+ 
+-  log_cb(RETRO_LOG_DEBUG, "Disk control: replace image index (%d) to %s\n",index,info->path);
++  if (!info || !info->path) return false;
+   if (index >= diskCount) return false;
+@@ -648,2 +663,8 @@ void retro_init(void)
+   check_variables();
++  if (!readFirmware(system_dir, "os12.rom", OS12_ROM)
++      || !readFirmware(system_dir, "basic2.rom", BASIC2_ROM)
++      || !readFirmware(system_dir, "dfs1770.rom", Acorn1770DFS_ROM)) {
++    log_cb(RETRO_LOG_ERROR, "Import Model B OS, BASIC II and 1770 DFS ROMs first.\n");
++    return;
++  }
+   log_cb(RETRO_LOG_DEBUG, "Creating core...\n");
+@@ -666,2 +687,8 @@ void retro_deinit(void)
+ {
++  delete core;
++  core = nullptr;
++  COPY_BASIC.reset();
++  OS12_ROM.fill(0);
++  BASIC2_ROM.fill(0);
++  Acorn1770DFS_ROM.fill(0);
+ }
+@@ -703,3 +730,3 @@ void retro_set_environment(retro_environment_t cb)
+ 
+-  bool no_content = true;
++  bool no_content = false;
+ 
+@@ -793,5 +820,7 @@ void retro_reset(void)
+ {
+-    log_cb(RETRO_LOG_INFO, "Machine hard reset\n");
+-    check_variables();
+-    create_core(&core);
++    if (!core || diskIndex >= diskCount || diskPaths[diskIndex].empty()) return;
++    const std::string path = diskPaths[diskIndex];
++    retro_game_info current{};
++    current.path = path.c_str();
++    retro_load_game(&current);
+ }
+@@ -944,3 +973,9 @@ static void audio_callback_batch(void)
+   // printf("sending diff frames: %d exp %d frame_time: %d\n",nFrames,exp, curr_frame_time);
+-  while (exp -= audio_batch_cb((int16_t*)audioBuffer, exp)) {}
++  size_t sent = 0;
++  while (sent < (size_t)exp) {
++    const size_t remaining = exp - sent;
++    const size_t accepted = audio_batch_cb((int16_t*)audioBuffer + 2 * sent, remaining);
++    if (!accepted || accepted > remaining) break;
++    sent += accepted;
++  }
+   //audio_batch_cb((int16_t*)audioBuffer, exp);
+@@ -1193,3 +1228,16 @@ bool retro_load_game(const struct retro_game_info *info)
+ {
+-  printf("retro_load_game \n");
++  if (!core || !info || !info->path) return false;
++  const auto image = DirectDiscImage::CreateForFile(info->path, logObject);
++  if (!image) return false;
++  frameIndex = 0;
++  autoStartPaste = false;
++  COPY_BASIC.reset();
++  std::fill_n(prevJoypadButtons, 48, false);
++  std::fill_n(prevJoystickButtons, 2, false);
++  std::fill_n(prevJoystickAxes, 4, 0);
++  diskCount = 1;
++  diskIndex = diskIndexInitial = 0;
++  diskEjected = false;
++  diskPaths[0] = info->path;
++  diskNames[0] = getFileNameFromPath(diskPaths[0]);
+ 
+@@ -1211,4 +1259,3 @@ bool retro_load_game(const struct retro_game_info *info)
+     
+-  std::string path = info->path;
+-  core->SetDiscImage(0, DirectDiscImage::CreateForFile(path, logObject));
++  core->SetDiscImage(0, image);
+ 
+@@ -1217,3 +1264,3 @@ bool retro_load_game(const struct retro_game_info *info)
+   if (autoboot_core) {
+-    std::string filename(info->path);
++    std::string filename(diskNames[0]);
+     std::string autostartName;
+@@ -1221,3 +1268,3 @@ bool retro_load_game(const struct retro_game_info *info)
+     size_t lidx = filename.rfind(']');
+-    if(ridx != std::string::npos)
++    if(ridx != std::string::npos && lidx != std::string::npos && lidx > ridx + 1)
+     {
+@@ -1254,3 +1301,3 @@ size_t retro_serialize_size(void)
+   } else*/
+-    return B2_SNAPSHOT_SIZE;
++    return 0; // Serialization is not implemented in b2.
+ }
+@@ -1296,4 +1343,3 @@ bool retro_unserialize(const void *data_, size_t size)
+ */
+-  // todo: restore filenamecallback if file is used?
+-  return true;
++  return false;
+ }
+diff --git a/src/libretro/core.h b/src/libretro/core.h
+index 38c1e7f..23c8a81 100644
+--- a/src/libretro/core.h
++++ b/src/libretro/core.h
+@@ -116,3 +116,3 @@ struct machine_type {
+ };
+-#define MACHINE_TYPES_COUNT 9
++#define MACHINE_TYPES_COUNT 1
+ machine_type machine_types[] = {
+@@ -149,3 +149,4 @@ machine_type machine_types[] = {
+    },
+-   {  
++#if 0 // Only ship the Model B/Acorn 1770 configuration with user-supplied firmware.
++   {
+       "B/Watford 1770 (DDB2)",
+@@ -398,2 +399,3 @@ machine_type machine_types[] = {
+ 
++#endif
+ };
+diff --git a/src/shared/c/system_linux.cpp b/src/shared/c/system_linux.cpp
+index ac4b946..3adf2c2 100644
+--- a/src/shared/c/system_linux.cpp
++++ b/src/shared/c/system_linux.cpp
+@@ -1 +1,2 @@
++#include <time.h>
+ #include <shared/system.h>
+@@ -10,3 +11,2 @@
+ #include <execinfo.h>
+-#include <uuid/uuid.h>
+ #endif

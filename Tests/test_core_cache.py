@@ -38,6 +38,13 @@ class CoreCacheTests(unittest.TestCase):
         after = self.keys()
         self.assertEqual([name for name in before if before[name] != after[name]], ['mupen64plus_next'])
 
+    def test_mgba_cmake_recipe_invalidates_only_mgba(self):
+        before = self.keys()
+        path = self.root / 'ci/mgba.mk'
+        path.write_text(path.read_text() + '\n')
+        after = self.keys()
+        self.assertEqual([name for name in before if before[name] != after[name]], ['mgba'])
+
     def test_source_change_invalidates_only_that_engine(self):
         before = self.keys()
         self.cores['fceumm']['commit'] = '0' * 40

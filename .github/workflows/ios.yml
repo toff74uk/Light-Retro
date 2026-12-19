@@ -31,8 +31,12 @@ jobs:
       - run: xcodebuild -version
       - name: Regression tests
         run: |
-          swiftc LightRetro/Core/Models.swift LightRetro/Core/GameCatalogue.swift LightRetro/Core/FolderScanner.swift Tests/main.swift -o "$RUNNER_TEMP/library-tests"
+          swiftc LightRetro/Core/Models.swift LightRetro/Core/GameCatalogue.swift LightRetro/Core/FolderScanner.swift LightRetro/Core/ComputerMedia.swift Tests/main.swift -o "$RUNNER_TEMP/library-tests"
           "$RUNNER_TEMP/library-tests"
+          swiftc LightRetro/Core/Models.swift LightRetro/Core/TouchPad.swift LightRetro/Core/PlayLayout.swift LightRetro/Core/Firmware.swift Tests/Controls/main.swift -o "$RUNNER_TEMP/control-tests"
+          "$RUNNER_TEMP/control-tests"
+          clang++ -std=c++17 -Wall -Wextra Tests/computer_input.cpp -o "$RUNNER_TEMP/computer-input-tests"
+          "$RUNNER_TEMP/computer-input-tests"
           clang++ -std=c++17 -Wall -Wextra Tests/frame_audio.cpp -o "$RUNNER_TEMP/frame-audio-tests"
           "$RUNNER_TEMP/frame-audio-tests"
           clang++ -std=c++17 -Wall -Wextra Tests/analog_input.cpp -o "$RUNNER_TEMP/analog-tests"
@@ -83,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [fceumm, snes9x, genesis_plus_gx, mednafen_pce_fast, fbneo, mamearcade, mupen64plus_next]
+        core: [fceumm, snes9x, genesis_plus_gx, mednafen_pce_fast, fbneo, mamearcade, mupen64plus_next, puae, vice_x64, b2, mgba]
     steps:
       - uses: actions/checkout@v4
       - run: bash ci/select_xcode.sh

@@ -22,11 +22,23 @@ def validate_app_sdk(info):
         raise ValueError(f'The app must be built with the iOS 27 SDK or later; found {sdk!r}.')
 
 
+def validate_exports(name, required, symbols):
+    # Mach-O prefixes each C export with an underscore. Reject a complete
+    # looking framework if RetroEngine would fail its first dlsym pass.
+    exported = {symbol.strip().removeprefix('_') for symbol in symbols.splitlines()}
+    missing = required - exported
+    if missing:
+        raise ValueError(f"{name} is missing {', '.join(sorted(missing))}")
+
+
 def verify_bundle(app, signed=False):
     root = pathlib.Path(__file__).resolve().parents[1]
     app_info = plistlib.loads((app / 'Info.plist').read_bytes())
     validate_build_version(app_info, app.name)
     validate_app_sdk(app_info)
+    engine = (root / 'LightRetro/Emulation/RetroEngine.mm').read_text()
+    required = {'retro_' + name for name in re.findall(r'\bLOAD\((\w+)\);', engine)}
+    assert 'retro_run' in required and 'retro_load_game' in required
     for core in json.loads((root / 'ci/cores.json').read_text()):
         name = core['name']
         fw = app / 'Frameworks' / f'{name}.framework'
@@ -36,6 +48,11 @@ def verify_bundle(app, signed=False):
         assert info['CFBundleExecutable'] == name
         result = subprocess.check_output(['lipo', '-archs', str(fw / name)], text=True).strip()
         assert result == 'arm64', result
+        if name in {'puae', 'vice_x64', 'b2', 'mgba'}:
+            exports = subprocess.check_output(['xcrun', 'nm', '-gUj', str(fw / name)], text=True)
+            validate_exports(name, required, exports)
+            source = app / 'Licenses' / f'{name}-SOURCE.txt'
+            assert core['commit'] in source.read_text(), f'Missing source notice for {name}'
         if signed:
             subprocess.run(['codesign', '--verify', '--strict', str(fw)], check=True)
     catalogue = app / 'Catalogue'

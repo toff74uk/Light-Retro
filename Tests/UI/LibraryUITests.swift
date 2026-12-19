@@ -12,10 +12,12 @@ final class LibraryUITests: XCTestCase {
         app.buttons["play-selected"].tap()
         // The simulator can have a hardware controller attached. Explicitly
         // enable the touch pad before exercising its idle behaviour.
+        app.buttons["settings-resume"].tap()
+        app.buttons["game-controls"].tap()
         let toggle = app.switches["Touch controls"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         if (toggle.value as? String) != "1" { toggle.tap() }
-        app.buttons["Continue playing"].tap()
+        app.buttons["controls-done"].tap()
 
         let viewport = app.descendants(matching: .any).matching(identifier: "game-viewport").firstMatch
         let stick = app.descendants(matching: .any).matching(identifier: "pad-stick").firstMatch
@@ -27,7 +29,9 @@ final class LibraryUITests: XCTestCase {
         }
         XCTAssertTrue(action.waitForExistence(timeout: 5))
         XCTAssertEqual(viewport.frame.width, app.frame.width, accuracy: 2)
-        XCTAssertEqual(viewport.frame.minY, app.frame.minY, accuracy: 2)
+        verifyPortraitInsets(app, viewport)
+        XCTAssertLessThanOrEqual(action.frame.maxY, app.frame.maxY - 10)
+        XCTAssertLessThanOrEqual(stick.frame.maxY, app.frame.maxY - 10)
         XCTAssertLessThan(viewport.frame.height, app.frame.height - 220)
         let coin = app.buttons["COIN"]
         XCTAssertGreaterThanOrEqual(coin.frame.minY, viewport.frame.maxY - 2)
@@ -40,14 +44,15 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(stick.isHittable)
         let hidden = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             !stick.exists && !action.exists &&
-            app.buttons["game-pause"].exists &&
-            app.buttons["emulator-setup"].exists
+            app.buttons["game-settings"].exists &&
+            app.buttons["game-controls"].exists &&
+            app.buttons["game-exit"].exists
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 12), .completed)
-        // Persistent vertical toolbar controls stay available when the pad fades.
-        XCTAssertTrue(app.buttons["game-pause"].exists)
-        XCTAssertTrue(app.buttons["emulator-setup"].exists)
-        XCTAssertTrue(app.buttons["touch-controls-toggle"].exists)
+        // Persistent toolbar controls stay available when the pad fades.
+        XCTAssertTrue(app.buttons["game-settings"].exists)
+        XCTAssertTrue(app.buttons["game-controls"].exists)
+        XCTAssertTrue(app.buttons["game-exit"].exists)
         viewport.coordinate(withNormalizedOffset: centre).tap()
         XCTAssertTrue(stick.waitForExistence(timeout: 3))
         // Verify pause remains available after the idle timeout. Landscape
@@ -55,8 +60,11 @@ final class LibraryUITests: XCTestCase {
         // rotation test; rotating while an idle overlay is disappearing is
         // intermittently deferred by the iOS 27 simulator.
         viewport.coordinate(withNormalizedOffset: centre).tap()
-        app.buttons["Pause game"].tap()
-        XCTAssertTrue(app.buttons["pause-save-exit"].waitForExistence(timeout: 3))
+        app.buttons["game-settings"].tap()
+        XCTAssertTrue(app.buttons["settings-resume"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Save state"].exists)
+        XCTAssertTrue(app.buttons["Load state"].exists)
+        XCTAssertFalse(app.switches["Touch controls"].exists)
     }
 
     func testArcadeLayoutSwitchInBothOrientations() {
@@ -68,12 +76,16 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(fighter.waitForExistence(timeout: 20))
         fighter.tap()
         app.buttons["play-selected"].tap()
-        app.buttons["Continue playing"].tap()
+        app.buttons["settings-resume"].tap()
         let layout = app.descendants(matching: .any).matching(identifier: "arcade-layout").firstMatch
+        app.buttons["game-controls"].tap()
         XCTAssertTrue(layout.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Save state"].exists)
+        XCTAssertFalse(app.buttons["Load state"].exists)
         layout.tap()
-        XCTAssertTrue(app.buttons["6 buttons"].exists)
+        XCTAssertTrue(app.buttons["Automatic (6 buttons)"].exists)
         app.buttons["3 buttons"].tap()
+        app.buttons["controls-done"].tap()
         let third = app.descendants(matching: .any).matching(identifier: "pad-3").firstMatch
         let sixth = app.descendants(matching: .any).matching(identifier: "pad-6").firstMatch
         XCTAssertTrue(third.waitForExistence(timeout: 5))
@@ -87,10 +99,12 @@ final class LibraryUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         // A native tap synchronises with the rotation animation. Verify it
         // actually opens the menu and changes the visible gameplay buttons.
+        app.buttons["game-controls"].tap()
         layout.tap()
-        let automatic = app.buttons["6 buttons"]
+        let automatic = app.buttons["Automatic (6 buttons)"]
         XCTAssertTrue(automatic.waitForExistence(timeout: 5))
         automatic.tap()
+        app.buttons["controls-done"].tap()
         XCTAssertTrue(sixth.waitForExistence(timeout: 5))
         verifyToolbar(in: app)
         attach("Arcade-six-buttons-portrait")
@@ -107,29 +121,37 @@ final class LibraryUITests: XCTestCase {
         attach("Arcade-six-buttons-landscape")
     }
 
+    private func verifyPortraitInsets(_ app: XCUIApplication, _ video: XCUIElement) {
+        // Tall portrait iPhones have a sensor housing or Dynamic Island.
+        let tallPhone = app.frame.height / app.frame.width > 2
+        XCTAssertGreaterThanOrEqual(video.frame.minY - app.frame.minY, tallPhone ? 44 : 4)
+        XCTAssertLessThan(video.frame.minY - app.frame.minY, 100)
+    }
+
     private func verifyToolbar(in app: XCUIApplication) {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let coin = app.buttons["COIN"]
         let start = app.buttons["START"]
-        let setup = app.buttons["emulator-setup"]
-        let layout = app.buttons["arcade-layout"]
-        let toggle = app.buttons["touch-controls-toggle"]
-        let pause = app.buttons["game-pause"]
-        XCTAssertTrue(coin.isHittable && start.isHittable && setup.isHittable)
-        XCTAssertTrue(layout.isHittable && toggle.isHittable && pause.isHittable)
-        // Coin/Start run horizontally on the left; every utility is on the right.
+        let controls = app.buttons["game-controls"]
+        let settings = app.buttons["game-settings"]
+        let exit = app.buttons["game-exit"]
+        XCTAssertTrue(coin.isHittable && start.isHittable)
+        XCTAssertTrue(controls.isHittable && settings.isHittable && exit.isHittable)
+        XCTAssertEqual(controls.label, "Controls")
+        XCTAssertEqual(settings.label, "Settings")
+        XCTAssertEqual(exit.label, "Exit")
+        // Coin/Start stay left; the same labelled commands stay right in both orientations.
         XCTAssertEqual(coin.frame.midY, start.frame.midY, accuracy: 5)
         XCTAssertLessThan(coin.frame.midX, start.frame.midX)
-        XCTAssertLessThan(start.frame.maxX, layout.frame.minX + 1)
-        XCTAssertLessThan(layout.frame.midX, toggle.frame.midX)
-        XCTAssertLessThan(toggle.frame.midX, pause.frame.midX)
-        XCTAssertLessThan(pause.frame.midX, setup.frame.midX)
-        XCTAssertEqual(layout.frame.midY, setup.frame.midY, accuracy: 5)
-        XCTAssertEqual(pause.frame.midY, setup.frame.midY, accuracy: 5)
-        XCTAssertGreaterThan(pause.frame.midX, app.frame.midX)
+        XCTAssertLessThan(start.frame.maxX, controls.frame.minX + 1)
+        XCTAssertLessThan(controls.frame.midX, settings.frame.midX)
+        XCTAssertLessThan(settings.frame.midX, exit.frame.midX)
+        XCTAssertEqual(controls.frame.midY, settings.frame.midY, accuracy: 5)
+        XCTAssertEqual(exit.frame.midY, settings.frame.midY, accuracy: 5)
+        XCTAssertGreaterThan(settings.frame.midX, app.frame.midX)
         if app.frame.height > app.frame.width {
             let video = app.descendants(matching: .any).matching(identifier: "game-viewport").firstMatch
-            XCTAssertEqual(video.frame.minY, app.frame.minY, accuracy: 2)
+            verifyPortraitInsets(app, video)
             XCTAssertGreaterThanOrEqual(coin.frame.minY, video.frame.maxY - 2)
         }
     }
@@ -143,13 +165,15 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(fighter.waitForExistence(timeout: 20))
         fighter.tap()
         app.buttons["play-selected"].tap()
-        app.buttons["Continue playing"].tap()
-        let layout = app.buttons["arcade-layout"]
+        app.buttons["settings-resume"].tap()
+        app.buttons["game-controls"].tap()
+        let layout = app.descendants(matching: .any).matching(identifier: "joypad-type").firstMatch
         XCTAssertTrue(layout.waitForExistence(timeout: 5))
         layout.tap()
         let continuous = app.buttons["Continuous finger movement"]
         XCTAssertTrue(continuous.waitForExistence(timeout: 5))
         continuous.tap()
+        app.buttons["controls-done"].tap()
         let stick = app.descendants(matching: .any).matching(identifier: "pad-stick").firstMatch
         XCTAssertTrue(stick.waitForExistence(timeout: 5))
         XCTAssertEqual(stick.label, "Continuous finger movement")
@@ -162,8 +186,10 @@ final class LibraryUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 5), .completed)
         XCTAssertEqual(stick.label, "Continuous finger movement")
         verifyToolbar(in: app)
+        app.buttons["game-controls"].tap()
         layout.tap()
         app.buttons["Joystick"].tap()
+        app.buttons["controls-done"].tap()
         XCTAssertTrue(stick.waitForExistence(timeout: 5))
         XCTAssertEqual(stick.label, "Directional joystick")
         verifyToolbar(in: app)
@@ -179,39 +205,47 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(game.waitForExistence(timeout: 20))
         game.tap()
         app.buttons["play-selected"].tap()
-        app.buttons["Continue playing"].tap()
+        app.buttons["settings-resume"].tap()
+        app.buttons["game-settings"].tap()
         let setup = app.buttons["emulator-setup"]
         XCTAssertTrue(setup.waitForExistence(timeout: 5))
         setup.tap()
         XCTAssertTrue(app.staticTexts["Super Nintendo setup"].waitForExistence(timeout: 5))
         app.buttons["setup-done"].tap()
         XCTAssertTrue(setup.waitForExistence(timeout: 5))
+        app.buttons["settings-resume"].tap()
+        XCTAssertTrue(app.buttons["game-settings"].waitForExistence(timeout: 5))
     }
 
-    func testPauseExitStaysVisibleAndCanBeCancelled() {
+    func testExitIsSeparateAndCanBeCancelledInBothOrientations() {
         let app = XCUIApplication()
-        app.launchArguments = ["--ui-preview", "--paused-game"]
+        app.launchArguments = ["--ui-preview", "--paused-game", "--ui-layout-check"]
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
         let play = app.buttons["play-selected"]
         XCTAssertTrue(play.waitForExistence(timeout: 20))
         play.tap()
-        let discard = app.buttons["pause-exit-without-saving"]
-        XCTAssertTrue(discard.waitForExistence(timeout: 5))
-        XCTAssertTrue(discard.isHittable)
-        XCTAssertTrue(app.buttons["pause-save-exit"].isHittable)
-        discard.tap()
-        let confirmation = app.alerts["Exit without saving a new state?"]
-        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
-        XCTAssertTrue(confirmation.buttons["Exit"].isHittable)
-        confirmation.buttons["Cancel"].tap()
-        XCTAssertTrue(discard.isHittable)
+        app.buttons["settings-resume"].tap()
+        let exit = app.buttons["game-exit"]
+        XCTAssertTrue(exit.waitForExistence(timeout: 5))
+        exit.tap()
+        XCTAssertTrue(app.staticTexts["Return to library?"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Save state"].exists)
+        XCTAssertFalse(app.buttons["Load state"].exists)
+        XCTAssertTrue(app.buttons["exit-confirm"].isHittable)
+        app.buttons["exit-cancel"].tap()
+        XCTAssertTrue(exit.waitForExistence(timeout: 5))
+
         XCUIDevice.shared.orientation = .portrait
-        discard.tap()
-        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
-        XCTAssertTrue(confirmation.buttons["Cancel"].isHittable)
+        let rotated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.frame.height > app.frame.width && exit.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 5), .completed)
+        exit.tap()
+        XCTAssertTrue(app.staticTexts["Return to library?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["exit-cancel"].isHittable)
         attach("Exit-confirmation-portrait")
-        confirmation.buttons["Exit"].tap()
+        app.buttons["exit-confirm"].tap()
         XCTAssertTrue(play.waitForExistence(timeout: 5))
     }
 

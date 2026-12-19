@@ -4,10 +4,16 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'ci'))
-from verify_bundle import validate_build_version, validate_app_sdk
+from verify_bundle import validate_build_version, validate_app_sdk, validate_exports
 
 
 class BundleVersionTests(unittest.TestCase):
+    def test_missing_core_entrypoint_is_reported(self):
+        needed = {'retro_run', 'retro_load_game'}
+        validate_exports('b2', needed, '_retro_run\n_retro_load_game\n')
+        with self.assertRaisesRegex(ValueError, 'b2 is missing retro_load_game'):
+            validate_exports('b2', needed, '_retro_run\n_retro_load_game_special\n')
+
     def test_app_upload_requires_ios_27_sdk(self):
         for sdk in ('iphoneos27.0', 'iphoneos27.2', 'iphoneos28.0'):
             with self.subTest(sdk=sdk):

@@ -95,6 +95,9 @@ import UniformTypeIdentifiers
     func importFiles(_ urls: [URL], system: GameSystem) {
         do {
             guard system != .pcecd else { throw StoreError.message("Use Link folder for CD games so their companion tracks stay together.") }
+            guard !urls.contains(where: { $0.pathExtension.lowercased() == "m3u" }) else {
+                throw StoreError.message("Choose the folder containing your M3U and disks together so you can switch disks during play.")
+            }
             var skipped = 0
             for url in urls {
                 let id = UUID()
@@ -214,6 +217,9 @@ import UniformTypeIdentifiers
         let access = GameAccess(root: base, path: game.relativePath)
         guard fm.fileExists(atPath: access.url.path) else { throw StoreError.message("This game is unavailable. Reconnect its drive or download it in Files, then try again.") }
         try access.prepareConsoleZIP(for: game.system)
+        if game.system.isComputer {
+            try access.prepareComputerMedia(for: game.system, saves: saveDirectory(for: game))
+        }
         return access
     }
     // Existing mixed-folder libraries can play a newly added disc immediately, before a rescan.
@@ -239,8 +245,13 @@ import UniformTypeIdentifiers
     func importBIOS(_ url: URL) {
         do {
             let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
-            let target = biosURL.appendingPathComponent(url.lastPathComponent)
-            try Data(contentsOf: url).write(to: target, options: .atomic)
+            let firmware = Firmware.files.first { $0.name.caseInsensitiveCompare(url.lastPathComponent) == .orderedSame }
+            let target = biosURL.appendingPathComponent(firmware?.name ?? url.lastPathComponent)
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            if let firmware, firmware.required, data.count != firmware.bytes {
+                throw StoreError.message("Check " + firmware.name + ". Expected " + String(firmware.bytes / 1024) + " KB. The original file has been kept.")
+            }
+            try data.write(to: target, options: .atomic)
             objectWillChange.send()
         } catch { self.error = error.localizedDescription }
     }
@@ -263,6 +274,9 @@ final class GameAccess {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("LightRetro-" + UUID().uuidString, isDirectory: true)
         do { url = try ConsoleArchive.extract(url, system: system, destination: directory); temporary = directory }
         catch { try? FileManager.default.removeItem(at: directory); throw error }
+    }
+    func prepareComputerMedia(for system: GameSystem, saves: URL) throws {
+        url = try ComputerMedia.prepare(url, root: temporary ?? root, system: system, saves: saves)
     }
     deinit { if scoped { root.stopAccessingSecurityScopedResource() }; if let temporary { try? FileManager.default.removeItem(at: temporary) } }
 }

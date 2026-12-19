@@ -14,6 +14,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) UIView *videoView;
 @property(nonatomic, readonly) double aspectRatio;
 @property(nonatomic, readonly) BOOL running;
+// Doubles scheduled emulation time and mutes audio for this session.
+@property(nonatomic) BOOL fastForward;
+@property(nonatomic, readonly) BOOL supportsSaveStates;
+@property(nonatomic, readonly) NSArray<NSString *> *diskLabels;
+@property(nonatomic, readonly) NSInteger currentDiskIndex;
 @property(nonatomic, copy, nullable) void (^displayAspectChanged)(double aspect);
 @property(nonatomic, copy, nullable) void (^messageHandler)(NSString *message);
 @property(nonatomic, copy, nullable) void (^arcadeInputsChanged)(NSArray<NSNumber *> *buttonIDs);
@@ -27,6 +32,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSArray<LREmulatorOption *> *)emulatorOptions;
 - (BOOL)setOption:(NSString *)key value:(NSString *)value NS_SWIFT_NAME(setOption(_:value:));
 - (void)setButton:(NSInteger)button pressed:(BOOL)pressed port:(NSInteger)port;
+- (void)setKey:(NSInteger)key pressed:(BOOL)pressed NS_SWIFT_NAME(setKey(_:pressed:));
+- (void)moveMouseX:(NSInteger)dx y:(NSInteger)dy NS_SWIFT_NAME(moveMouse(dx:dy:));
+- (void)setMouseButton:(NSInteger)button pressed:(BOOL)pressed NS_SWIFT_NAME(setMouseButton(_:pressed:));
+- (BOOL)selectDisk:(NSInteger)index NS_SWIFT_NAME(selectDisk(_:));
 - (void)clearButtons;
 - (void)setAxis:(NSInteger)axis value:(float)value stick:(NSInteger)stick port:(NSInteger)port;
 - (void)finishGraphics;

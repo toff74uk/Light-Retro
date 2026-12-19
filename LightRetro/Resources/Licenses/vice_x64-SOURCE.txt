@@ -1,0 +1,15 @@
+vice_x64
+GPL-2.0-or-later and component licences
+VICE 3.10 x64. VICE Team and libretro contributors.
+The reSID component is by Dag Lem. See mednafen_pce_fast-COPYING for GPL v2
+and Light-Retro-GPL-3.0.txt for GPL v3. This build removes the embedded
+Commodore machine and drive ROMs. The player supplies these separately.
+The VICE source README includes the complete list of contributors.
+
+Exact upstream source
+https://github.com/libretro/vice-libretro/tree/cd72607de795d70fee50b77b8ada053c7847ef55
+
+Light Retro build files and local changes
+ci/build_core.py
+ci/cores.json
+ci/patches/vice-user-bios.patch

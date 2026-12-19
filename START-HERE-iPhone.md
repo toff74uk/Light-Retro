@@ -34,11 +34,11 @@ The workflow first runs tests, compiles the app and all engines, checks the full
 
 ## 4. First device check
 
-1. Install from TestFlight and add a small known-good NES or Mega Drive ROM you own. Console ZIPs should be unzipped in Files first.
-2. Check picture, sound, touch controls and your Razer/Bluetooth controller. L1 + R1 + Start opens the pause menu; a Pause button is also always at the top.
+1. Install from TestFlight and add a small known-good NES or Mega Drive ROM you own. Single-game ZIPs work for most consoles. Link a folder for multi-disk games.
+2. Check picture, sound, touch controls and your Razer/Bluetooth controller. Use **Controls** for joypad options, **Settings** to pause or manage saves, and **Exit** to return to the library. L1 + R1 + Start still opens the pause panel.
 3. Save to slot 1, restart the game, load slot 1, then Save & Exit. Reopen and choose Resume saved game.
 4. Switch to another player and check that game saves and favourites are separate.
 5. Test an external folder, then disconnect/reconnect it. Test backgrounding the app, audio interruptions, portrait and landscape.
 6. For PC Engine CD, import your `syscard3.pce`, then link the whole disc folder. For FBNeo, use a compatible set with any parent/BIOS ZIPs beside it.
 
-MAME 0.289 and N64 are included in the 0.2 source candidate and still require Mac compilation and device checks. SCUMM is deferred. Follow the MAME/N64 checks in README.md after the smaller console test. Compilation is not proof that every game works; keep your existing saves backed up during beta testing.
+See [the iPhone controls and systems guide](README.md) for firmware, computer disks and handhelds. SCUMM is deferred. Follow the MAME/N64 checks in README.md after the smaller console test. Compilation is not proof that every game works; keep your existing saves backed up during beta testing.

@@ -10,6 +10,9 @@
 #include "VideoAspect.hpp"
 #include "AnalogInput.hpp"
 #include "JoypadButtons.hpp"
+#include "ComputerInput.hpp"
+#include "DiskControl.hpp"
+#include "BeebAudio.hpp"
 #import "RetroVideoView.h"
 #include <cstdarg>
 #include <cstdio>
@@ -44,7 +47,11 @@ struct CoreContext {
     std::string system, save, game, corePath;
     CoreOptions options;
     retro_core_options_update_display_callback_t updateDisplay = nullptr;
-    retro_keyboard_event_t keyboard = nullptr;
+    ComputerInput computer;
+    DiskControl disks;
+    bool isComputer=false, isBBC=false, decimateAudio=false;
+    bool fastForward=false;
+    BeebAudio beebAudio;
     unsigned tabFrames = 0;
     std::vector<uint8_t> rom, pixels;
     unsigned pixelFormat=RETRO_PIXEL_FORMAT_0RGB1555;
@@ -117,6 +124,13 @@ static bool environment(unsigned command, void* data) {
         case RETRO_ENVIRONMENT_SET_VARIABLES:
             active->options.replace(static_cast<const retro_variable*>(data));
             return true;
+        case RETRO_ENVIRONMENT_SET_VARIABLE: {
+            // PUAE and VICE can remap RetroPad keys from their own keyboard.
+            if (!active->isComputer) return false;
+            if (!data) return true;
+            const auto* v = static_cast<const retro_variable*>(data);
+            return v->key && *v->key && v->value && *v->value && active->options.set(v->key,v->value);
+        }
         case RETRO_ENVIRONMENT_GET_VARIABLE: {
             if (!data) return true;
             auto* v = static_cast<retro_variable*>(data);
@@ -154,13 +168,30 @@ static bool environment(unsigned command, void* data) {
             active->updateDisplay = data ? static_cast<const retro_core_options_update_display_callback*>(data)->callback : nullptr;
             return true;
         case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK:
-            if (active->name != "mamearcade" || !data) return false;
-            active->keyboard = static_cast<const retro_keyboard_callback*>(data)->callback;
+            if (!active->isComputer && active->name != "mamearcade") return false;
+            active->computer.callback = data ? static_cast<const retro_keyboard_callback*>(data)->callback : nullptr;
             return true;
+        case RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION:
+            if (!active->isComputer || !data) return false;
+            *static_cast<unsigned*>(data) = 1;
+            return true;
+        case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
+            return active->isComputer && active->disks.install(static_cast<const retro_disk_control_callback*>(data));
+        case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
+            return active->isComputer && active->disks.install(static_cast<const retro_disk_control_ext_callback*>(data));
         case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: return true;
-        case RETRO_ENVIRONMENT_GET_INPUT_DEVICE_CAPABILITIES: *static_cast<uint64_t*>(data)=(1ULL<<RETRO_DEVICE_JOYPAD)|(1ULL<<RETRO_DEVICE_ANALOG); return true;
+        case RETRO_ENVIRONMENT_GET_INPUT_DEVICE_CAPABILITIES: {
+            if (!data) return false;
+            uint64_t devices = (1ULL << RETRO_DEVICE_JOYPAD) | (1ULL << RETRO_DEVICE_ANALOG);
+            if (active->isComputer) devices |= (1ULL << RETRO_DEVICE_KEYBOARD) | (1ULL << RETRO_DEVICE_MOUSE);
+            *static_cast<uint64_t*>(data) = devices;
+            return true;
+        }
         case RETRO_ENVIRONMENT_GET_LANGUAGE: *static_cast<unsigned*>(data)=RETRO_LANGUAGE_ENGLISH; return true;
-        case RETRO_ENVIRONMENT_GET_FASTFORWARDING: *static_cast<bool*>(data)=false; return true;
+        case RETRO_ENVIRONMENT_GET_FASTFORWARDING:
+            if (!data) return false;
+            *static_cast<bool*>(data) = active->fastForward;
+            return true;
         case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS: {
             if (active->name != "fbneo" || !frontend.arcadeInputsChanged) return true;
             // The core emits P1 inputs in driver order, followed by optional
@@ -192,12 +223,27 @@ static void video(const void* data,unsigned w,unsigned h,size_t pitch) {
     if(data==RETRO_HW_FRAME_BUFFER_VALID) [frontend presentWidth:w height:h];
     else if(data) [frontend render:data width:w height:h pitch:pitch];
 }
-static size_t audioBatch(const int16_t* data,size_t frames) { if(active) active->audio->push(data,frames); return frames; }
+static size_t audioBatch(const int16_t* data,size_t frames) {
+    if (active && !active->fastForward && data && frames) {
+        if (active->decimateAudio) active->beebAudio.push(*active->audio, data, frames);
+        else active->audio->push(data,frames);
+    }
+    return frames;
+}
 static void audioSample(int16_t left,int16_t right) { int16_t s[2]={left,right}; audioBatch(s,1); }
 static void inputPoll() {}
 static int16_t inputState(unsigned port,unsigned device,unsigned index,unsigned id) {
     if(!active || port>=4) return 0;
-    if((device&RETRO_DEVICE_MASK)==RETRO_DEVICE_ANALOG) return active->analog.get(port,index,id);
+    if (active->isComputer && !port && !index) {
+        if ((device & RETRO_DEVICE_MASK) == RETRO_DEVICE_KEYBOARD) return active->computer.key(id);
+        if ((device & RETRO_DEVICE_MASK) == RETRO_DEVICE_MOUSE) return active->computer.mouseState(id);
+    }
+    if ((device & RETRO_DEVICE_MASK) == RETRO_DEVICE_ANALOG) {
+        auto axis = active->analog.get(port,index,id);
+        if (active->isBBC && index == RETRO_DEVICE_INDEX_ANALOG_LEFT)
+            return ComputerInput::bbcAxis(id,axis,active->buttons[port].state());
+        return axis;
+    }
     if((device&RETRO_DEVICE_MASK)!=RETRO_DEVICE_JOYPAD) return 0;
     const auto state = active->buttons[port].state();
     if(id==RETRO_DEVICE_ID_JOYPAD_MASK) return state;
@@ -262,6 +308,8 @@ static NSString* optionString(const std::string& text) {
     if(!_core) return;
     _core->fps=av->timing.fps>1 && av->timing.fps<300?av->timing.fps:60;
     double rate=av->timing.sample_rate>1000 && av->timing.sample_rate<=192000?av->timing.sample_rate:48000;
+    _core->decimateAudio = _core->isBBC && av->timing.sample_rate == 250000;
+    if (_core->decimateAudio) rate = 50000;
     if(rate!=_core->sampleRate) { _core->sampleRate=rate; _core->audioChanged=true; }
     [self applyGeometry:&av->geometry];
 }
@@ -278,6 +326,16 @@ static NSString* optionString(const std::string& text) {
     NSString* binary=[NSBundle.mainBundle.privateFrameworksPath stringByAppendingPathComponent:[NSString stringWithFormat:@"%@.framework/%@",core,core]];
     _core=std::make_unique<CoreContext>();
     _core->name=core.UTF8String;
+    _core->isBBC = _core->name == "b2";
+    _core->isComputer = _core->isBBC || _core->name == "puae" || _core->name == "vice_x64";
+    // All joypad keys in b2 default to None. Provide common BBC arcade
+    // bindings, then allow each game's saved settings to override them.
+    if (_core->isBBC) _core->options.preferences = {
+        {"b2_joypad_Left","z"}, {"b2_joypad_Right","x"},
+        {"b2_joypad_Up",": *"}, {"b2_joypad_Down","/ ?"},
+        {"b2_joypad_B","Space"}, {"b2_joypad_A","Return"},
+        {"b2_joypad_Select","Escape"}, {"b2_joypad_Start","Return"}
+    };
     _core->corePath=binary.UTF8String; _core->game=game.UTF8String; _core->system=system.UTF8String; _core->save=save.UTF8String;
     NSDictionary *savedOptions = [NSDictionary dictionaryWithContentsOfFile:[self optionsPath]];
     for (NSString *key in savedOptions) {
@@ -298,7 +356,7 @@ static NSString* optionString(const std::string& text) {
     retro_game_info content{}; content.path=_core->game.c_str();
     if(!info.need_fullpath) {
         NSError* error=nil; NSData* bytes=[NSData dataWithContentsOfFile:game options:NSDataReadingMappedIfSafe error:&error];
-        if(!bytes || bytes.length>512*1024*1024) { [self stop]; return @"Could not read this ROM. Download the file locally and try again."; }
+        if(!bytes.length || bytes.length>512*1024*1024) { [self stop]; return @"Could not read this ROM. Download the file locally and try again."; }
         const auto* start=static_cast<const uint8_t*>(bytes.bytes); _core->rom.assign(start,start+bytes.length);
         content.data=_core->rom.data(); content.size=_core->rom.size();
     }
@@ -318,10 +376,25 @@ static NSString* optionString(const std::string& text) {
     NSString* ramPath=[save stringByAppendingPathComponent:@"battery.srm"];
     NSData* ram=[NSData dataWithContentsOfFile:ramPath];
     size_t size=api.get_memory_size(RETRO_MEMORY_SAVE_RAM); void* memory=api.get_memory_data(RETRO_MEMORY_SAVE_RAM);
-    if(ram && memory && ram.length==size) memcpy(memory,ram.bytes,size);
+    // mGBA exposes the 128 KiB autodetect buffer until the game first
+    // accesses its EEPROM/SRAM. Accept the smaller, actual previous save.
+    if (_core->name == "mgba" && size > 128*1024) {
+        [self stop]; return @"This cartridge needs a larger save memory than this engine provides.";
+    }
+    const bool autoSize = _core->name == "mgba" && size == 128*1024 && ram.length < size;
+    if (ram.length && memory && (ram.length == size || autoSize)) memcpy(memory,ram.bytes,ram.length);
+    if (_core->name == "mgba" && size < 128*1024) {
+        const size_t rtcSize = api.get_memory_size(RETRO_MEMORY_RTC);
+        if (rtcSize && rtcSize <= 128*1024 - size) {
+            NSData *rtc = [NSData dataWithContentsOfFile:[save stringByAppendingPathComponent:@"clock.rtc"]];
+            void *clockData = api.get_memory_data(RETRO_MEMORY_RTC);
+            if (clockData && rtc.length == rtcSize) memcpy(clockData, rtc.bytes, rtcSize);
+        }
+    }
     return nil;
 }
 - (void)configureAudio {
+    if (_core->fastForward) return;
     NSError* error=nil;
     [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:0 error:&error];
     [AVAudioSession.sharedInstance setActive:YES error:&error];
@@ -337,8 +410,21 @@ static NSString* optionString(const std::string& text) {
     [_audioEngine startAndReturnError:&error];
     if(error && self.messageHandler) self.messageHandler(@"Audio is unavailable. Pause and resume after checking your audio device.");
 }
+- (BOOL)fastForward { return _core && _core->fastForward; }
+- (void)setFastForward:(BOOL)enabled {
+    if (!_core || !_core->loaded || _core->fastForward == bool(enabled)) return;
+    _core->fastForward = enabled;
+    if (!_running) return;
+    // Discard queued audio only after stopping its real-time consumer.
+    [_audioEngine stop]; _audioEngine = nil; _audioSource = nil;
+    _core->audio->reset();
+    _core->beebAudio = {};
+    [self configureAudio];
+    _core->audioChanged = false;
+}
 - (void)start {
     if(!_core || !_core->loaded || _running) return;
+    _core->beebAudio = {};
     _core->audio->reset(); [self configureAudio]; _core->audioChanged=false;
     _lastTime=0; _accumulator=0; _running=YES;
     _displayLink=[CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
@@ -348,14 +434,16 @@ static NSString* optionString(const std::string& text) {
 - (void)tick:(CADisplayLink*)link {
     if(!_core || !_running) return;
     double elapsed=_lastTime?link.timestamp-_lastTime:1.0/_core->fps;
-    _lastTime=link.timestamp; _accumulator+=fmin(elapsed,0.1);
+    _lastTime=link.timestamp;
+    _accumulator += fmin(elapsed,0.1) * (_core->fastForward ? 2.0 : 1.0);
     double step=1.0/_core->fps;
     int frames=0;
     [_videoView makeCurrent];
     while(_accumulator>=step && frames<4) {
         _core->api.run();
-        if (_core->tabFrames && --_core->tabFrames == 0 && _core->keyboard)
-            _core->keyboard(false, RETROK_TAB, 0, 0);
+        if (_core->isComputer) _core->computer.finishFrame();
+        if (_core->tabFrames && --_core->tabFrames == 0 && _core->computer.callback)
+            _core->computer.callback(false, RETROK_TAB, 0, 0);
         for (auto& port : _core->buttons) port.finishFrame();
         _core->hasRun=true; _accumulator-=step; frames++; step=1.0/_core->fps;
     }
@@ -384,12 +472,29 @@ static NSString* optionString(const std::string& text) {
 - (BOOL)saveRAM {
     if(!_core || !_core->loaded) return YES;
     auto& api=_core->api; size_t size=api.get_memory_size(RETRO_MEMORY_SAVE_RAM); void* memory=api.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+    if (_core->name == "mgba") {
+        if (!_core->hasRun) return YES;
+        if (size > 128*1024) return NO;
+        const size_t rtcSize = api.get_memory_size(RETRO_MEMORY_RTC);
+        if (rtcSize) {
+            void *clockData = api.get_memory_data(RETRO_MEMORY_RTC);
+            if (!clockData || rtcSize > 128*1024 - size) return NO;
+            NSData *rtc = [NSData dataWithBytes:clockData length:rtcSize];
+            if (![rtc writeToFile:[@(_core->save.c_str()) stringByAppendingPathComponent:@"clock.rtc"]
+                          options:NSDataWritingAtomic error:nil]) return NO;
+        }
+    }
     if(!memory || !size) return YES;
     NSData* data=[NSData dataWithBytes:memory length:size];
     return [data writeToFile:[@(_core->save.c_str()) stringByAppendingPathComponent:@"battery.srm"] options:NSDataWritingAtomic error:nil];
 }
+- (BOOL)supportsSaveStates {
+    // The pinned BBC core advertises a buffer size but cannot save, and
+    // returns success when asked to load without restoring the machine.
+    return _core && _core->loaded && !_core->isBBC;
+}
 - (BOOL)prepareStateOperation {
-    if(!_core || !_core->loaded) return NO;
+    if(!self.supportsSaveStates) return NO;
     if(UIApplication.sharedApplication.applicationState==UIApplicationStateBackground) return NO;
     [_videoView makeCurrent];
     // Some cores (including N64) finish initialization on their first frame.
@@ -402,11 +507,34 @@ static NSString* optionString(const std::string& text) {
     size_t size=_core->api.serialize_size(); if(!size || size>128*1024*1024) return NO;
     NSMutableData* bytes=[NSMutableData dataWithLength:size];
     if(!_core->api.serialize(bytes.mutableBytes,size)) return NO;
+    if (_core->name == "puae" && _core->disks.count() > 1) {
+        const int index = _core->disks.current();
+        if (index < 0) return NO;
+        const auto tag = _core->disks.stateTag(unsigned(index), _core->game);
+        if (tag.empty() || size + tag.size() > 128*1024*1024) return NO;
+        [bytes appendBytes:tag.data() length:tag.size()];
+    }
     return [bytes writeToFile:path options:NSDataWritingAtomic error:nil];
 }
 - (BOOL)loadState:(NSString*)path {
     if(![self prepareStateOperation]) return NO;
-    NSData* data=[NSData dataWithContentsOfFile:path]; if(!data || data.length!=_core->api.serialize_size()) return NO;
+    NSData* data=[NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
+    if (!data.length || data.length > 128*1024*1024) return NO;
+    if (_core->name == "puae") {
+        const size_t size = _core->api.serialize_size();
+        if (!size || data.length < size) return NO;
+        if (data.length == size) return _core->api.unserialize(data.bytes,size);
+        const auto* tag = static_cast<const uint8_t*>(data.bytes) + size;
+        const int index = _core->disks.savedIndex(tag,data.length-size,_core->game);
+        const int previous = _core->disks.current();
+        if (index < 0 || !_core->disks.select(index)) return NO;
+        if (_core->api.unserialize(data.bytes,size) && _core->disks.select(index)) return YES;
+        if (previous >= 0) _core->disks.select(previous);
+        return NO;
+    }
+    // VICE includes the mounted drive and mGBA includes detected cartridge
+    // save data. Snapshot length can change after initial boot.
+    if (_core->name != "vice_x64" && _core->name != "mgba" && data.length != _core->api.serialize_size()) return NO;
     return _core->api.unserialize(data.bytes,data.length);
 }
 - (NSString*)optionsPath {
@@ -431,8 +559,8 @@ static NSString* optionString(const std::string& text) {
     return YES;
 }
 - (BOOL)toggleMAMEMenu {
-    if (!_running || !_core || !_core->keyboard || _core->name != "mamearcade") return NO;
-    if (!_core->tabFrames) _core->keyboard(true, RETROK_TAB, 0, 0);
+    if (!_running || !_core || !_core->computer.callback || _core->name != "mamearcade") return NO;
+    if (!_core->tabFrames) _core->computer.callback(true, RETROK_TAB, 0, 0);
     _core->tabFrames = 2;
     return YES;
 }
@@ -441,12 +569,37 @@ static NSString* optionString(const std::string& text) {
     if(!_core || port<0 || port>=4 || button<0 || button>=16) return;
     _core->buttons[port].set((unsigned)button, pressed);
 }
+- (void)setKey:(NSInteger)key pressed:(BOOL)pressed {
+    if (_running && _core && _core->isComputer) _core->computer.setKey(key,pressed);
+}
+- (void)moveMouseX:(NSInteger)dx y:(NSInteger)dy {
+    if (_running && _core && _core->isComputer) _core->computer.move(dx,dy);
+}
+- (void)setMouseButton:(NSInteger)button pressed:(BOOL)pressed {
+    if (_running && _core && _core->isComputer) _core->computer.setMouseButton(button,pressed);
+}
+- (NSArray<NSString *> *)diskLabels {
+    NSMutableArray<NSString *> *labels = [NSMutableArray array];
+    if (_core && _core->loaded) {
+        const auto count = _core->disks.count();
+        for (unsigned i = 0; i < count; ++i)
+            [labels addObject:optionString(_core->disks.label(i))];
+    }
+    return [labels copy];
+}
+- (NSInteger)currentDiskIndex {
+    return _core && _core->loaded ? _core->disks.current() : -1;
+}
+- (BOOL)selectDisk:(NSInteger)index {
+    return !_running && _core && _core->loaded && _core->disks.count() > 1 && _core->disks.select(index);
+}
 - (void)setAxis:(NSInteger)axis value:(float)value stick:(NSInteger)stick port:(NSInteger)port {
     if(_core) _core->analog.set((int)port,(int)stick,(int)axis,value);
 }
 - (void)clearButtons {
     if (!_core) return;
-    if (_core->tabFrames && _core->keyboard) _core->keyboard(false, RETROK_TAB, 0, 0);
+    if (_core->tabFrames && _core->computer.callback) _core->computer.callback(false, RETROK_TAB, 0, 0);
+    _core->computer.clear();
     _core->tabFrames = 0;
     for (auto& port : _core->buttons) port = {};
     _core->analog.clear();

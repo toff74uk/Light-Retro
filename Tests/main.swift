@@ -290,3 +290,110 @@ let reopenedMovementProfile = try JSONDecoder().decode(PlayerProfile.self, from:
 check(reopenedMovementProfile.touchJoypadType == .continuous && migrated.profiles[0].touchJoypadType == nil,
       "Joypad type persists and old profiles retain the joystick")
 print("Continuous finger movement and preference migration passed")
+
+let newcomers: [(GameSystem, String, String, String)] = [
+    (.amiga, "puae", "Commodore - Amiga", "adf"),
+    (.c64, "vice_x64", "Commodore 64", "d64"),
+    (.bbc, "b2", "BBC Micro", "ssd"),
+    (.gb, "mgba", "Game Boy", "gb"),
+    (.gbc, "mgba", "Game Boy Colour", "gbc"),
+    (.gba, "mgba", "Nintendo - Game Boy Advance", "gba"),
+    (.sms, "genesis_plus_gx", "Sega - Master System - Mark III", "sms"),
+    (.gg, "genesis_plus_gx", "Game Gear", "gg"),
+    (.sg, "genesis_plus_gx", "SG-1000", "sg")
+]
+for (system, core, name, ext) in newcomers {
+    check(system.core == core && GameSystem.playable.contains(system), "Correct playable engine for \(name)")
+    check(GameSystem.detect(rootName: "ROMs", relativePath: "Game." + ext.uppercased()) == system, "Loose \(name) game")
+    check(GameSystem.detect(rootName: "ROMs", relativePath: name + "/Game.zip") == system, "Zipped \(name) game")
+    check(system == .bbc || !GameCatalogue.artworkSystems(system).isEmpty, "Artwork path for \(name)")
+    check(restored.profiles[0].orderedSystems.filter({ $0 == system }).count == 1, "Append \(name) to existing profiles once")
+}
+check(GameSystem.detect(rootName: "Game Boy", relativePath: "Colour.gbc") == .gbc, "Handle mixed handheld generations")
+check(GameSystem.detect(rootName: "ROMs", relativePath: "Game.tap") == nil, "TAP needs a named folder")
+check(GameSystem.detect(rootName: "ROMs", relativePath: "certificate.crt") == nil, "Avoid unrelated CRT files")
+check(GameSystem.detect(rootName: "C64", relativePath: "Game.tap") == .c64, "C64 tapes in a named folder")
+check(GameSystem.detect(rootName: "BBC Micro", relativePath: "Boot.DSD") == .bbc, "Double-sided BBC disk")
+check(GameSystem.detect(rootName: "Amiga", relativePath: "Game.lha") == .amiga, "WHDLoad in a named folder")
+check(GameSystem.detect(rootName: "Amiga", relativePath: "Config.uae") == nil, "No arbitrary emulator configs")
+check(GameSystem.detect(rootName: "C64", relativePath: "Config.cmd") == nil, "No arbitrary commands")
+check(!GameSystem.recognises("bios_U.sms", for: .sms) && !GameSystem.recognises("bios.gg", for: .gg), "Skip loose BIOS images")
+check(!GameSystem.recognises("gba_bios.bin", for: .mega), "Do not mistake BIOS files for Mega Drive ROMs")
+
+let disksRoot = temp.appendingPathComponent("Multi")
+try fixture("Multi/Amiga/A/Part.ADF")
+try fixture("Multi/Amiga/B/Part.adf")
+try fixture("Multi/Amiga/Adventure.m3u", "\u{FEFF}#EXTM3U\r\n./A/Part.ADF|Start\r\nB/Part.adf|Finale\r\n")
+try fixture("Multi/Amiga/gamelist.xml", "<gameList><game><path>./Adventure.m3u</path><name>Disk adventure</name><publisher>Studio</publisher></game></gameList>")
+try fixture("Multi/Side one.d64")
+try fixture("Multi/Side two.d64")
+try fixture("Multi/Quest.m3u", "Side one.d64\nSide two.d64\n")
+try fixture("Multi/Spare.d64")
+try fixture("Multi/Broken.m3u", "Spare.d64\nMissing.d64")
+let diskScan = try FolderScanner.scan(folder: linked, root: disksRoot, catalogue: catalogue)
+check(Set(diskScan.games.map(\.fileName)) == ["Adventure.m3u", "Quest.m3u", "Spare.d64"], "One game per valid set, broken playlist does not hide usable disks")
+check(diskScan.games.contains { $0.system == .amiga && $0.title == "Disk adventure" && $0.maker == "Studio" }, "Metadata follows playlist")
+check(diskScan.games.contains { $0.system == .c64 && $0.fileName == "Quest.m3u" }, "Infer format from unlabelled disk playlist")
+let playlistURL = disksRoot.appendingPathComponent("Amiga/Adventure.m3u")
+let playlist = try DiskPlaylist(file: playlistURL, root: disksRoot, expected: .amiga)
+check(playlist.disks.map(\.label) == ["Start", "Finale"], "Preserve disk order and labels")
+check((try? DiskPlaylist(file: playlistURL, root: disksRoot, expected: .c64)) == nil, "Respect explicit system")
+try fm.createSymbolicLink(at: disksRoot.appendingPathComponent("shortcut"), withDestinationURL: disksRoot.appendingPathComponent("Amiga"))
+for bad in ["../Multi/Side one.d64", "/Side one.d64", "file:///Side one.d64", "shortcut/A/Part.ADF",
+            "#COMMAND:bad\nSide one.d64", "#SAVEDISK:Bad\nSide one.d64", "Side one.d64\nAmiga/A/Part.ADF",
+            "Side one.d64\u{0}x", "Quest.m3u", String(repeating: "Side one.d64\n", count: 21)] {
+    try fixture("Multi/Unsafe.m3u", bad)
+    check((try? DiskPlaylist(file: disksRoot.appendingPathComponent("Unsafe.m3u"), root: disksRoot, expected: nil)) == nil,
+          "Reject unsafe, nested, mixed and over-limit lists")
+}
+let oldZIP = Game(title: "Old", system: .arcade, relativePath: "Mixed.zip", folderID: linked.id, customTitle: "My game")
+let newZIP = Game(title: "New", system: .gba, relativePath: oldZIP.relativePath, folderID: linked.id)
+var oldScan = [oldZIP]
+check(FolderScanner.merge([newZIP], into: &oldScan) == 0 && oldScan[0].id == oldZIP.id && oldScan[0].customTitle == "My game" && oldScan[0].alternateSaveFolder == "gba", "A corrected ZIP retains identity and isolates incompatible saves")
+check(FolderScanner.merge([oldZIP], into: &oldScan) == 0 && oldScan[0].system == .gba, "Preserve a detected system when a ZIP goes offline")
+print("Home computer, handheld, ZIP migration and multi-disk tests passed")
+
+let savesA = temp.appendingPathComponent("Saves/A")
+let savesB = temp.appendingPathComponent("Saves/B")
+let prepared = try ComputerMedia.prepare(playlistURL, root: disksRoot, system: .amiga, saves: savesA)
+let contents = try String(contentsOf: prepared, encoding: .utf8)
+check(contents == "A/Part.adf|Start\nB/Part.adf|Finale\n", "Core receives a clean playlist in its own writable directory")
+let diskA = prepared.deletingLastPathComponent().appendingPathComponent("A/Part.adf")
+let originalContents = try Data(contentsOf: playlist.disks[0].file)
+let score = Data("New high score".utf8)
+try score.write(to: diskA)
+_ = try ComputerMedia.prepare(playlistURL, root: disksRoot, system: .amiga, saves: savesA)
+let retained = try Data(contentsOf: diskA)
+let untouched = try Data(contentsOf: playlist.disks[0].file)
+let second = try ComputerMedia.prepare(playlistURL, root: disksRoot, system: .amiga, saves: savesB)
+let otherScore = try Data(contentsOf: second.deletingLastPathComponent().appendingPathComponent("A/Part.adf"))
+check(retained == score && untouched == originalContents && otherScore == originalContents, "Retain disk writes per profile without modifying source images")
+try fixture("Multi/Amiga/Adventure.m3u", "#COMMAND:run\nA/Part.ADF")
+check((try? ComputerMedia.prepare(playlistURL, root: disksRoot, system: .amiga, saves: savesA)) == nil,
+      "Revalidate changed playlists at launch")
+try fixture("Multi/Boot.SSD")
+let boot = disksRoot.appendingPathComponent("Boot.SSD")
+let copy = try ComputerMedia.prepare(boot, root: disksRoot, system: .bbc, saves: savesA)
+check(copy != boot && copy.lastPathComponent == "Boot.ssd", "Isolate writable BBC disks and normalise extension")
+try fm.removeItem(at: copy)
+try fm.createSymbolicLink(at: copy, withDestinationURL: boot)
+check((try? ComputerMedia.prepare(boot, root: disksRoot, system: .bbc, saves: savesA)) == nil,
+      "Refuse a working copy redirected to the original")
+print("Working disk isolation, persistence and launch validation passed")
+
+let dump = catalogue.identify(Game(title: "", system: .amiga, relativePath: "Adventure (1991)(Studio)(Disk 1 of 2)[!].adf"))
+check(dump.title == "Adventure (Disk 1 of 2)" && dump.year == "1991" && dump.maker == "Studio",
+      "Read TOSEC computer labels without losing disk identity")
+check(GameCatalogue.artworkNames(dump).first == "Adventure", "Match one cover across a multi-disk title")
+check(dump.fileName == "Adventure (1991)(Studio)(Disk 1 of 2)[!].adf", "Metadata never renames a user's image")
+let scoreDisk = catalogue.identify(Game(title: "", system: .c64, relativePath: "Game (1986)(-)(Side B).d64"))
+check(scoreDisk.maker == nil && GameCatalogue.artworkNames(scoreDisk).contains("Game (Europe)"), "Match a regional C64 cover and omit an unknown maker")
+var customLayout = PlayerProfile(name: "Left")
+customLayout.touchJoypadType = .dpad
+customLayout.actionsOnLeft = true
+customLayout.raisedPad = true
+let loadedLayout = try JSONDecoder().decode(PlayerProfile.self, from: JSONEncoder().encode(customLayout))
+check(loadedLayout.touchJoypadType == .dpad && loadedLayout.actionsOnLeft == true && loadedLayout.raisedPad == true,
+      "Remember D-pad, handedness and button height together")
+check(migrated.profiles[0].actionsOnLeft == nil && migrated.profiles[0].raisedPad == nil, "Legacy profiles retain previous controls")
+print("Computer metadata and per-player controller preferences passed")

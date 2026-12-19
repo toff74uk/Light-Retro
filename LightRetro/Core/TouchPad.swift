@@ -34,8 +34,15 @@ enum TouchPad {
             return (0..<count).map {
                 PadButton(String($0 + 1), inputs[$0], CGFloat($0 % columns), CGFloat($0 / columns))
             }
-        case .nes:
-            return [PadButton("B", 0, 0, 0), PadButton("A", 8, 1, 0)]
+        case .nes, .gb, .gbc, .gba:
+            return [PadButton("B", 0, 0, 0.36), PadButton("A", 8, 1, 0)]
+        case .sms, .gg, .sg:
+            return [PadButton("1", 0, 0, 0.36), PadButton("2", 8, 1, 0)]
+        case .amiga, .c64:
+            return [PadButton("Fire", 0, 0, 0.36), PadButton("2", 8, 1, 0),
+                    PadButton("Space", 9, 0, 1.36)]
+        case .bbc:
+            return [PadButton("Space", 0, 0, 0.36), PadButton("Enter", 8, 1, 0)]
         case .snes:
             return [PadButton("X", 9, 1, 0), PadButton("Y", 1, 0, 1),
                     PadButton("A", 8, 2, 1), PadButton("B", 0, 1, 2)]
@@ -45,11 +52,11 @@ enum TouchPad {
                        PadButton("C", 8, 2, six ? 1 : 0)]
             return six ? [PadButton("X", 10, 0, 0), PadButton("Y", 9, 1, 0), PadButton("Z", 11, 2, 0)] + abc : abc
         case .pce, .pcecd:
-            return [PadButton("II", 0, 0, 0), PadButton("I", 8, 1, 0)]
+            return [PadButton("II", 0, 0, 0.36), PadButton("I", 8, 1, 0)]
         case .n64:
-            return [PadButton("B", 1, 0, 1.3), PadButton("A", 0, 0.75, 2.2),
-                    PadButton("C↑", 4, 1.9, 0, cButton: true), PadButton("C←", 6, 1, 0.9, cButton: true),
-                    PadButton("C→", 7, 2.8, 0.9, cButton: true), PadButton("C↓", 5, 1.9, 1.8, cButton: true)]
+            return [PadButton("B", 1, 0, 1), PadButton("A", 0, 0.5, 2),
+                    PadButton("C↑", 4, 2, 0, cButton: true), PadButton("C←", 6, 1, 1, cButton: true),
+                    PadButton("C→", 7, 3, 1, cButton: true), PadButton("C↓", 5, 2, 2, cButton: true)]
         case .scumm:
             return []
         }

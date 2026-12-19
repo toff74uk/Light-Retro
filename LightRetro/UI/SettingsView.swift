@@ -191,13 +191,13 @@ struct SettingsView: View {
         case .about:
             Form {
                 Section {
-                    Text("Light Retro · iPhone \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"))")
-                    Text("Native iPhone port with the Android 2.10 library layout, catalogues and collections. No ROMs or BIOS files included. MAME 0.289 and Nintendo 64 support are experimental; N64 runs without JIT. SCUMM is deferred.").font(.footnote)
+                    Text("Light Retro · iPhone \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.4") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"))")
+                    Text("Native iPhone port with the Android 2.10 library layout, catalogues and collections. Supply your own games and system ROMs. BBC Micro, MAME 0.289 and Nintendo 64 support are experimental; N64 runs without JIT. SCUMM is deferred.").font(.footnote)
                     NavigationLink("Open-source licences") { LicensesView() }
                     Link("Source code & build instructions", destination: URL(string: "https://github.com/toff74uk/Light-Retro")!)
                 }
                 Section("Your saves") {
-                    Text("Each profile has separate battery saves and save states. Save & Exit writes an automatic state; the pause menu has three manual slots. Back up Saves in Files → On My iPhone → Light Retro.").font(.footnote)
+                    Text("Each profile has separate battery saves and save states. Exiting creates a resume point on supported systems. BBC Micro keeps disk changes instead. The pause menu has three manual slots on systems with save states. Back up Saves in Files → On My iPhone → Light Retro.").font(.footnote)
                     ShareLink("Share saves folder", item: store.savesURL)
                 }
             }
@@ -220,6 +220,12 @@ struct ControlOptions: View {
             }.pickerStyle(.segmented)
             Text("Steady needs more thumb movement. Quick responds closer to the centre.").font(.caption).foregroundStyle(.secondary)
         }
+        Toggle("Action buttons on left", isOn: Binding(get: { store.profile.actionsOnLeft ?? store.profile.leftHanded }, set: { value in
+            store.updateProfile { $0.actionsOnLeft = value }
+        })).accessibilityIdentifier("actions-left")
+        Toggle("Raise controls", isOn: Binding(get: { store.profile.raisedPad ?? false }, set: { value in
+            store.updateProfile { $0.raisedPad = value }
+        }))
         Toggle("Larger touch buttons", isOn: Binding(get: { store.profile.largeTouchButtons ?? false }, set: { value in
             store.updateProfile { $0.largeTouchButtons = value }
         }))
@@ -231,10 +237,38 @@ private struct BIOSView: View {
     @State private var picker = false
     var body: some View {
         Form {
-            Button("Import BIOS file") { picker = true }
-            Label(FileManager.default.fileExists(atPath: store.biosURL.appendingPathComponent("syscard3.pce").path) ? "PC Engine CD BIOS present" : "PC Engine CD needs syscard3.pce", systemImage: "opticaldisc")
-            Text("Use your own BIOS files. Keep arcade BIOS, parent and game ZIPs together in a linked folder. Keep each CHD in its matching game subfolder. Scans skip BIOS and track files.").font(.footnote)
-        }.sheet(isPresented: $picker) { DocumentPicker(multiple: false) { if let url = $0.first { store.importBIOS(url) } } }
+            Section {
+                Button("Import BIOS files…", systemImage: "square.and.arrow.down") { picker = true }
+                Text("Select your own files in Files. Names and sizes are checked here. A matching size cannot confirm the contents.").font(.footnote)
+            }
+            ForEach([GameSystem.bbc, .c64, .amiga, .pcecd]) { system in
+                Section(system.title) {
+                    ForEach(Firmware.files.filter { $0.system == system }) { file in
+                        let status = file.status(in: store.biosURL)
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(file.title)
+                                Text(file.name + "  ·  " + String(file.bytes / 1024) + " KB")
+                                    .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                            }
+                            Spacer()
+                            if status == .present {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Present")
+                            } else {
+                                Text(status == .wrongSize ? "Check size" : (system == .amiga ? "Optional" : "Missing")).font(.caption)
+                            }
+                        }
+                    }
+                    if system == .amiga {
+                        Text("The built-in AROS replacement works with some software. Use the appropriate Kickstart for better compatibility.").font(.footnote)
+                    }
+                    if system == .bbc { Text("Model B with a 1770 drive. Use auto-booting disk images.").font(.footnote) }
+                }
+            }
+            Section("Arcade") {
+                Text("Keep arcade BIOS, parent and game ZIPs together in a linked folder. Keep each CHD in its matching game subfolder.").font(.footnote)
+            }
+        }.sheet(isPresented: $picker) { DocumentPicker { urls in for url in urls { store.importBIOS(url) } } }
     }
 }
 struct ProfilesView: View {

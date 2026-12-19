@@ -1,10 +1,30 @@
 # Light Retro for iPhone
 
-Native SwiftUI + libretro port (iOS 17 or newer) of Light Retro Android 2.10. Version 0.3 restores the Android library layout, folder browsing and metadata. The workflow validates native builds and simulator UI; gameplay compatibility still needs physical-device testing.
+Native SwiftUI + libretro port (iOS 17 or newer) of Light Retro Android 2.10. The workflow checks native builds and simulator UI. Game compatibility still needs physical-device testing.
 
 [![Build iPhone app](https://github.com/toff74uk/Light-Retro/actions/workflows/ios.yml/badge.svg)](https://github.com/toff74uk/Light-Retro/actions/workflows/ios.yml)
 
 **Start here: [Apple setup and TestFlight](START-HERE-iPhone.md).** No Mac is needed to use the GitHub build workflow.
+
+## Version 0.4 on iPhone
+
+**Portrait play.** The game starts inside the iPhone safe area, below the notch or Dynamic Island. A separate row holds system keys and menu actions. The main controls sit near the bottom, clear of the home indicator. In **Controls**, try D-pad for platform games or continuous finger movement for shooters. Choose action buttons on the left or right, raise the controls and enlarge the buttons. A new profile follows its navigation handedness until you choose a side. Arcade button counts are remembered per game.
+
+**While playing.** Use **Settings** to see the time of each save, change disks or turn on muted 2× fast-forward. Actual speed depends on the phone and game. Tap the 2× indicator to return to normal. The app asks before overwriting a manual save. **Exit** protects the automatic resume point if you have not decided whether to resume yet.
+
+| System | Files to try | Setup |
+| --- | --- | --- |
+| Amiga | ADF, ADZ, DMS, FDI, LHA | Try an A500 disk first. Some games need the corresponding Kickstart. Use Keys for text and Mouse for the touchpad. |
+| Commodore 64 | D64, PRG, T64, TAP, CRT | Import the machine and drive ROMs. Use Ports if the stick does not respond. Other drive types may require additional firmware. |
+| BBC Micro Model B | SSD, DSD | Import OS 1.2, BASIC II and 1770 DFS. Start with a bootable disk. Use Keys → Fn for Shift + Break. Experimental, with disk saves only. |
+| Game Boy, Colour and Advance | GB, GBC, GBA | Advance has dedicated shoulder controls. |
+| Master System, Game Gear and SG-1000 | SMS, GG, SG | Two face buttons. Master System has a Pause key. |
+
+Use **Settings → BIOS & resources** to check names and sizes, then import your own firmware. No commercial ROMs are supplied. For named folders use **Amiga**, **C64** and **BBC Micro**. Pick the system explicitly for ambiguous files, especially LHA, TAP and CRT.
+
+For multiple Amiga or C64 disks, link the whole folder. Put a plain UTF-8 M3U alongside the disks, one relative filename per line, optionally followed by a vertical bar and a label. Open the playlist once, then change disks in **Settings**. The app uses per-player working copies in the game's Saves folder. Back up the whole folder, including Disks. Replacing an original does not overwrite an existing working copy.
+
+See [core sources and test notes](docs/COMPUTER-AND-HANDHELD-CORES.md) for the host checks and their limitations.
 
 ## Included
 
@@ -19,15 +39,15 @@ Native SwiftUI + libretro port (iOS 17 or newer) of Light Retro Android 2.10. Ve
 
 ## Current limits
 
-SCUMM is deferred. MAME uses the same pinned 0.289 source as Android, with its portable C backend. N64 uses Mupen64Plus-Next, cached CPU interpretation and GLideN64 through an OpenGL ES 3 framebuffer. Both cores have passed native compilation and signed TestFlight upload; game compatibility still needs device tests. Automatic arcade folders use MAME when a matching CHD is found in the game or parent set subfolder. Start the ZIP. The pause menu’s Check game files action lists the expected discs, checks v4/v5 disc header IDs and checks the BIOS in the three Street Fighter III parent ZIPs. Explicit FBNeo entries with a MAME disc definition also offer Play with MAME. N64 and demanding arcade games may run slowly without JIT.
+SCUMM is deferred. MAME uses the same pinned 0.289 source as Android, with its portable C backend. N64 uses Mupen64Plus-Next, cached CPU interpretation and GLideN64 through an OpenGL ES 3 framebuffer. Both cores have passed native compilation and signed TestFlight upload; game compatibility still needs device tests. Automatic arcade folders use MAME when a matching CHD is found in the game or parent set subfolder. Start the ZIP. The in-game Settings panel’s Check game files action lists the expected discs, checks v4/v5 disc header IDs and checks the BIOS in the three Street Fighter III parent ZIPs. Explicit FBNeo entries with a MAME disc definition also offer Play with MAME. N64 and demanding arcade games may run slowly without JIT.
 
-Android app launching and APK updates do not apply to iOS; updates use TestFlight. Settings tiles and the library accept controllers; detail forms and Files pickers use touch. Every system uses the N64-style touch joystick and the same direct multitouch input for face, shoulder and utility buttons. Digital games receive eight-way directions. Console face layouts include the Mega Drive three- and six-button layouts and the N64 analogue stick, Z and C buttons. MAME and FBNeo offer automatic game layouts and a 2–6 button switch in the player and pause menu. Each profile remembers the choice by arcade set name, including games in shared folders. Linked cloud/NAS folders require the provider to make the files available locally; this is not a UPnP client. Emulator performance, audio routing, drive permissions and game compatibility need physical iPhone testing.
+Android app launching and APK updates do not apply to iOS; updates use TestFlight. Settings tiles and the library accept controllers; detail forms and Files pickers use touch. The touch surface accepts a joystick, continuous mode or D-pad alongside multitouch action keys. Digital games receive eight-way directions. Console face layouts include the Mega Drive three- and six-button layouts and the N64 analogue stick, Z and C buttons. During gameplay, **Controls** holds touch visibility, joypad and layout settings (including automatic or 2–6 buttons for MAME and FBNeo). **Settings** pauses the game and holds manual save/load and emulator options. **Exit** returns to the library after confirmation and keeps a separate automatic resume point when supported. Each profile remembers the arcade button-count choice by set name, including games in shared folders. Linked cloud/NAS folders require the provider to make the files available locally; this is not a UPnP client. Emulator performance, audio routing, drive permissions and game compatibility need physical iPhone testing.
 
 No commercial ROMs, BIOS images or personal credentials are included. The application makes no analytics, account or game-upload requests. Optional cover requests send system/title candidates to `thumbnails.libretro.com`; no ROM bytes are uploaded. Disable downloads in Artwork & descriptions for local/cached artwork only. Uninstalling the app removes local games and saves; back up **Files → On My iPhone → Light Retro → Saves**.
 
 ## Build
 
-Every push runs library/scanner/metadata/migration, archive safety and audio/video regression tests, compiles the iPhone application, runs native simulator UI checks in portrait and landscape, builds the seven emulator cores from pinned source, then verifies a complete unsigned bundle. Nothing is uploaded to Apple automatically.
+Every push runs library/scanner/metadata/migration, archive safety and audio/video regression tests, compiles the iPhone application, runs native simulator UI checks in portrait and landscape, builds the eleven emulator cores from pinned source, then verifies a complete unsigned bundle. Nothing is uploaded to Apple automatically.
 
 The application, bundle verification and TestFlight archive use Xcode 27.2 and the iOS 27.2 SDK on an Apple Silicon runner. UI tests run on the iOS 27.2 simulator. The minimum supported iOS version remains 17.0. Emulator frameworks retain their tested Xcode 26 toolchain and cache; the final app bundle must report an iOS 27 or newer SDK before upload.
 
@@ -42,6 +62,10 @@ python3 ci/build_core.py mednafen_pce_fast
 python3 ci/build_core.py fbneo
 python3 ci/build_core.py mamearcade
 python3 ci/build_core.py mupen64plus_next
+python3 ci/build_core.py puae
+python3 ci/build_core.py vice_x64
+python3 ci/build_core.py b2
+python3 ci/build_core.py mgba
 export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
 INCLUDE_CORES=1 BUNDLE_ID=com.lightretro.app BUILD_NUMBER=1 python3 ci/generate_project.py
 open -a /Applications/Xcode_27.2.app LightRetro.xcodeproj

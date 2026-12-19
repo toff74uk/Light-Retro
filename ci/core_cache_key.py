@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 def fingerprint(core, root, toolchain):
     parts = [json.dumps(core, sort_keys=True).encode(), toolchain.strip().encode()]
-    for relative in ['ci/build_core.py', 'ci/select_xcode.sh', *core.get('patches', [])]:
+    for relative in ['ci/build_core.py', 'ci/select_xcode.sh', *core.get('patches', []), *core.get('recipe_files', [])]:
         parts.extend([relative.encode(), (root / relative).read_bytes()])
     digest = hashlib.sha256()
     for part in parts:

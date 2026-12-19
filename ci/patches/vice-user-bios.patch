@@ -1,0 +1,57 @@
+diff --git a/deps/libz/zutil.h b/deps/libz/zutil.h
+index 6a961e1..90fe92d 100644
+--- a/deps/libz/zutil.h
++++ b/deps/libz/zutil.h
+@@ -130,3 +130,3 @@ extern char z_errmsg[10][21]; /* indexed by 2-zlib_error */
+ #    else
+-#      ifndef fdopen
++#      if !defined(fdopen) && !defined(__APPLE__)
+ #        define fdopen(fd,mode) NULL /* No fdopen() */
+diff --git a/retrodep/embedded.c b/retrodep/embedded.c
+index 945c306..0e7dfa1 100644
+--- a/retrodep/embedded.c
++++ b/retrodep/embedded.c
+@@ -49,2 +49,4 @@
+ 
++/* Light Retro never links embedded drive firmware. */
++#if 0
+ #include "drivedos1540.h"
+@@ -87,2 +89,5 @@ static embedded_t commonfiles[] = {
+     { DRIVE_ROM9000_NAME, DRIVE_ROM9000_SIZE, DRIVE_ROM9000_SIZE, DRIVE_ROM9000_SIZE, drive_rom9000_rom },
++#else
++static embedded_t commonfiles[] = {
++#endif
+     { NULL }
+diff --git a/retrodep/embedded/c64embedded.c b/retrodep/embedded/c64embedded.c
+index a293be4..1ac69e0 100644
+--- a/retrodep/embedded/c64embedded.c
++++ b/retrodep/embedded/c64embedded.c
+@@ -45,2 +45,4 @@
+ 
++/* Light Retro loads the player's own system ROMs. Retain palette data only. */
++#if 0
+ #include "c64basic.h"
+@@ -71,2 +73,5 @@ static embedded_t c64files[] = {
+     { C64_CHARGEN_JAP_NAME, SCPU64_CHARGEN_ROM_SIZE, SCPU64_CHARGEN_ROM_SIZE, SCPU64_CHARGEN_ROM_SIZE, chargenjp_rom },
++#endif
++#else
++static embedded_t c64files[] = {
+ #endif
+diff --git a/vice/src/sysfile.c b/vice/src/sysfile.c
+index ad19048..09b2cad 100644
+--- a/vice/src/sysfile.c
++++ b/vice/src/sysfile.c
+@@ -201,3 +201,12 @@ FILE *sysfile_open(const char *name, const char *subpath, char **complete_path_r
+      */
+-    p = findpath(name, expanded_system_path, subpath, ARCHDEP_ACCESS_R_OK);
++    /* Look up machine/drive ROMs in the same flat BIOS folder used by
++       Light Retro's picker. Keep the upstream search for custom resources. */
++    if (subpath && (!strcmp(subpath, "C64") || !strcmp(subpath, "DRIVES"))
++        && !strchr(name, '/') && !strchr(name, '\\') && strstr(name, ".bin")) {
++        extern char retro_system_directory[];
++        p = findpath(name, retro_system_directory, NULL, ARCHDEP_ACCESS_R_OK);
++    }
++    if (!p) {
++        p = findpath(name, expanded_system_path, subpath, ARCHDEP_ACCESS_R_OK);
++    }
+ 

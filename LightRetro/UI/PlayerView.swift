@@ -10,6 +10,36 @@ import GameController
     @Published var loaded = false
     @Published var message: String?
     @Published var slot = 1
+    @Published private(set) var selectedDisk = -1
+    @Published private(set) var fastForward = false
+    @Published private(set) var slotDates: [Int: Date] = [:]
+    var allowsStates: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--paused-game") { return true }
+        #endif
+        return engine.supportsSaveStates
+    }
+    func swap(_ disk: Int) {
+        guard paused, engine.selectDisk(disk) else {
+            message = "Couldn’t insert that disk. Check the playlist and try again."
+            selectedDisk = engine.currentDiskIndex
+            return
+        }
+        selectedDisk = engine.currentDiskIndex
+    }
+    func setSpeed(_ fast: Bool) {
+        engine.fastForward = fast
+        fastForward = fast
+    }
+    private func refreshSlots() {
+        guard let saves else { return }
+        var dates = [Int: Date]()
+        for slot in 1...3 {
+            let url = saves.appendingPathComponent("slot-\(slot).state")
+            dates[slot] = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        }
+        slotDates = dates
+    }
     @Published var hasResume = false
     @Published var fbneoInputs: [Int] = []
     @Published var megaButtons = 6
@@ -25,6 +55,7 @@ import GameController
         if arguments.contains("--ui-preview") && arguments.contains("--paused-game") { loaded = true; return }
         #endif
         do {
+            if let problem = Firmware.problem(for: original.system, in: store.biosURL) { throw StoreError.message(problem) }
             let access = try store.accessGame(original)
             var game = store.resolveArcadeRoute(original, archive: access.url)
             if useMAME && game.system == .fbneo {
@@ -47,7 +78,10 @@ import GameController
                 throw StoreError.message(error)
             }
             self.access = access; self.saves = saves; loaded = true
-            hasResume = FileManager.default.fileExists(atPath: saves.appendingPathComponent("auto.state").path)
+            selectedDisk = engine.currentDiskIndex
+            fastForward = false
+            refreshSlots()
+            hasResume = allowsStates && FileManager.default.fileExists(atPath: saves.appendingPathComponent("auto.state").path)
             input.onMenuInput = nil
             input.analogueGameplay = game.system == .n64
             input.onPause = { [weak self] in self?.pause() }
@@ -65,7 +99,8 @@ import GameController
         } catch { message = error.localizedDescription }
     }
     func openSetup(for system: GameSystem) {
-        if system == .arcade {
+        if system == .arcade && !hasResume {
+            resume() // The MAME menu needs a running core to receive Tab.
             engine.clearButtons()
             if engine.toggleMAMEMenu() { return }
         }
@@ -73,6 +108,7 @@ import GameController
         refreshOptions()
         configuring = true
     }
+    func closeSetup() { configuring = false }
     private func refreshOptions() {
         options = engine.emulatorOptions().sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
@@ -81,16 +117,16 @@ import GameController
         refreshOptions()
     }
     func resume() { guard loaded else { return }; configuring = false; hasResume = false; paused = false; engine.start(); UIApplication.shared.isIdleTimerDisabled = true }
-    func pause() { configuring = false; engine.pause(); paused = true; UIApplication.shared.isIdleTimerDisabled = false; if !engine.saveRAM() { message = "Could not save battery progress. Check your iPhone's free space." } }
+    func pause() { configuring = false; engine.pause(); selectedDisk = engine.currentDiskIndex; paused = true; UIApplication.shared.isIdleTimerDisabled = false; if !engine.saveRAM() { message = "Could not save battery progress. Check your iPhone's free space." } }
     func restoreAutomatic() { guard let saves else { return }; if engine.loadState(saves.appendingPathComponent("auto.state").path) { hasResume = false; resume() } else { message = "This automatic save could not be loaded. It may belong to an older engine build." } }
-    func saveSlot() { guard let saves else { return }; message = engine.saveState(saves.appendingPathComponent("slot-\(slot).state").path) ? "Saved to slot \(slot)." : "The state could not be saved. Check free space; this game may not support save states." }
+    func saveSlot() { guard let saves else { return }; defer { refreshSlots() }; message = engine.saveState(saves.appendingPathComponent("slot-\(slot).state").path) ? "Saved to slot \(slot)." : "The state could not be saved. Check free space; this game may not support save states." }
     func loadSlot() { guard let saves else { return }; if engine.loadState(saves.appendingPathComponent("slot-\(slot).state").path) { resume() } else { message = "Slot \(slot) is empty or incompatible with this game engine." } }
-    @discardableResult func automaticSave() -> Bool {
+    @discardableResult func automaticSave(reportFailure: Bool = true) -> Bool {
         // Preserve the existing automatic state until the player chooses to play.
         guard loaded, !hasResume, let saves else { return true }
         let ram = engine.saveRAM()
-        let state = engine.saveState(saves.appendingPathComponent("auto.state").path)
-        if !ram || !state { message = "Some progress could not be saved. Check your free space. You can retry, or exit without an automatic state." }
+        let state = !allowsStates || engine.saveState(saves.appendingPathComponent("auto.state").path)
+        if reportFailure && (!ram || !state) { message = "Some progress could not be saved. Check your free space. You can retry, or exit without an automatic state." }
         return ram && state
     }
     func stop(input: ControllerHub) {
@@ -111,12 +147,18 @@ struct PlayerView: View {
     @State private var pendingHide: Task<Void, Never>?
     @State private var dpadMode = false
     @State private var confirmReset = false
-    @State private var confirmDiscard = false
+    @State private var confirmOverwrite = false
+    @State private var computerMode = ComputerMode.joystick
+    private enum Panel { case settings, controls, exit }
+    @State private var panel = Panel.settings
+    @State private var resumeAfterPanelDismiss = false
+    @State private var exitSaveFailed = false
     private var activeSystem: GameSystem { session.activeSystem ?? game.system }
     private var automaticButtons: Int {
         switch activeSystem {
         case .mega: return session.megaButtons
-        case .nes, .pce, .pcecd: return 2
+        case .nes, .pce, .pcecd, .gb, .gbc, .gba, .gg, .sms, .sg, .bbc: return 2
+        case .amiga, .c64: return 3
         case .snes: return 4
         case .n64: return 6
         default: break
@@ -125,6 +167,35 @@ struct PlayerView: View {
         return GameCatalogue.shared.arcadeButtonCount(for: game)
     }
     private var buttons: Int { store.profile.touchButtonOverride(for: game) ?? automaticButtons }
+    private func clearGameInput() {
+        input.clear()
+        session.engine.clearButtons()
+    }
+    private func resumeGame() {
+        panel = .settings
+        clearGameInput()
+        session.resume()
+    }
+    private func showPanel(_ next: Panel) {
+        if next != .settings { resumeAfterPanelDismiss = !session.paused }
+        if next == .exit { exitSaveFailed = false }
+        clearGameInput()
+        if !session.paused { session.pause() }
+        panel = next
+    }
+    private func dismissPanel() {
+        if resumeAfterPanelDismiss { resumeGame() }
+        else { panel = .settings }
+    }
+    private func exitGame() {
+        if !exitSaveFailed && !session.automaticSave(reportFailure: false) {
+            exitSaveFailed = true
+            return
+        }
+        // Stop before dismissal so onDisappear cannot attempt a second save.
+        session.stop(input: input)
+        dismiss()
+    }
     private func changeControls(_ update: () -> Void) {
         input.clear()
         session.engine.clearButtons()
@@ -133,8 +204,8 @@ struct PlayerView: View {
         revealOverlay()
     }
 
-    private var layoutMenu: some View {
-        Menu {
+    private var controlLayoutOptions: some View {
+        VStack(alignment: .leading, spacing: 10) {
             Picker("Joypad type", selection: Binding(
                 get: { store.profile.touchJoypadType ?? .joystick },
                 set: { value in changeControls { store.updateProfile { $0.touchJoypadType = value } } }
@@ -142,69 +213,61 @@ struct PlayerView: View {
                 ForEach(TouchJoypadType.allCases, id: \.self) { type in
                     Text(type.rawValue).tag(type)
                 }
-            }.pickerStyle(.inline)
+            }.pickerStyle(.menu).accessibilityIdentifier("joypad-type")
             if activeSystem.isArcade {
                 Picker("Number of buttons", selection: Binding(
-                    get: { buttons },
-                    set: { count in
+                    get: { store.profile.touchButtonOverride(for: game) },
+                    set: { (count: Int?) in
                         changeControls {
-                            store.updateProfile { $0.setTouchButtonOverride(count == automaticButtons ? nil : count, for: game) }
+                            store.updateProfile { $0.setTouchButtonOverride(count, for: game) }
                         }
                     }
                 )) {
-                    ForEach(2...6, id: \.self) { count in Text("\(count) buttons").tag(count) }
-                }.pickerStyle(.inline)
+                    Text("Automatic (\(automaticButtons) buttons)").tag(nil as Int?)
+                    ForEach(2...6, id: \.self) { count in Text("\(count) buttons").tag(Optional(count)) }
+                }.pickerStyle(.menu).accessibilityIdentifier("arcade-layout")
             }
             if activeSystem == .n64 {
                 Picker("N64 direction control", selection: $dpadMode) {
                     Text("Analogue stick").tag(false)
                     Text("D-pad").tag(true)
-                }.pickerStyle(.inline)
+                }.pickerStyle(.segmented)
             }
-        } label: {
-            Image(systemName: "circle.grid.2x2.fill")
-                .font(.title2).frame(width: 44, height: 44)
         }
-        .menuActionDismissBehavior(.enabled)
-        .accessibilityLabel("Button layout for this game")
-        .accessibilityValue("\(buttons) buttons")
-        .accessibilityIdentifier("arcade-layout")
-        .simultaneousGesture(TapGesture().onEnded { revealOverlay() })
+    }
+
+    private func toolbarButton(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+                Text(title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+            }
+            .frame(width: 54, height: 44)
+            .background(LightChrome.key.opacity(0.94), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(alignment: .topTrailing) {
+                if id == "game-settings" {
+                    Circle().fill(LightChrome.orange).frame(width: 6, height: 6).padding(5)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(id)
     }
 
     private var toolbar: some View {
         HStack(spacing: 0) {
-            if overlayVisible && showControls { systemKeys }
+            if !session.paused && (overlayVisible || activeSystem.isComputer) && showControls { systemKeys }
             Spacer(minLength: 4)
-            HStack(spacing: 0) {
-                layoutMenu
-                Button {
-                    revealOverlay()
-                    showControls.toggle()
-                    input.clear()
-                    session.engine.clearButtons()
-                } label: {
-                    Image(systemName: "gamecontroller").font(.title2).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Show or hide touch controls")
-                .accessibilityIdentifier("touch-controls-toggle")
-                Button { input.clear(); session.pause() } label: {
-                    Image(systemName: "pause.circle.fill").font(.title2).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Pause game").accessibilityIdentifier("game-pause")
-                Button {
-                    input.clear()
-                    revealOverlay()
-                    session.openSetup(for: activeSystem)
-                } label: {
-                    Image(systemName: "gearshape.fill").font(.title2).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel(activeSystem == .arcade ? "MAME setup" : "Emulator setup")
-                .accessibilityIdentifier("emulator-setup")
+            HStack(spacing: 2) {
+                toolbarButton("Controls", icon: "gamecontroller", id: "game-controls") { showPanel(.controls) }
+                toolbarButton("Settings", icon: "gearshape", id: "game-settings") { showPanel(.settings) }
+                toolbarButton("Exit", icon: "rectangle.portrait.and.arrow.right", id: "game-exit") { showPanel(.exit) }
+                    .padding(.leading, 4)
             }
             .accessibilityElement(children: .contain)
         }
-        .foregroundStyle(.white.opacity(overlayVisible ? 0.85 : 0.62))
+        .foregroundStyle(.white.opacity(session.paused || overlayVisible ? 0.95 : 0.8))
         .frame(height: 48)
         .padding(.horizontal, 6)
     }
@@ -215,7 +278,7 @@ struct PlayerView: View {
         pendingHide?.cancel()
         guard !session.paused else { return }
         overlayVisible = true
-        guard !touching, session.message == nil else { return }
+        guard !touching, session.message == nil, computerMode == .joystick else { return }
         #if DEBUG
         // Geometry checks take multiple accessibility snapshots. Keep controls
         // present for that fixture; the separate idle test uses the real timer.
@@ -229,70 +292,85 @@ struct PlayerView: View {
         }
     }
 
-    private var touchPad: some View {
-        TouchControls(system: activeSystem, count: buttons, fbneoInputs: session.fbneoInputs,
-                      dpadMode: $dpadMode, onModeChange: revealOverlay)
-            .id(store.profile.touchJoypadType ?? .joystick)
+    @ViewBuilder private var touchPad: some View {
+        if activeSystem.isComputer && computerMode != .joystick {
+            ComputerPad(engine: session.engine, system: activeSystem, mode: computerMode)
+                .id(computerMode.rawValue)
+        } else {
+            TouchControls(system: activeSystem, count: buttons, fbneoInputs: session.fbneoInputs,
+                          dpadMode: dpadMode)
+                .id(store.profile.touchJoypadType ?? .joystick)
+        }
+    }
+
+    private var viewport: some View {
+        GameScreen(engine: session.engine)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .overlay {
+                if !session.paused {
+                    Color.clear.contentShape(Rectangle())
+                        .onTapGesture { revealOverlay() }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Game screen")
+                        .accessibilityHint("Tap to show the game controls")
+                        .accessibilityIdentifier("game-viewport")
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if session.fastForward && !session.paused {
+                    Button("2×", systemImage: "forward.fill") { session.setSpeed(false) }
+                        .font(.footnote.bold()).foregroundStyle(LightChrome.orange)
+                        .frame(width: 66, height: 44).background(LightChrome.key, in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.trailing, 8).padding(.top, 54).accessibilityLabel("Return to normal speed")
+                }
+            }
+    }
+
+    private func playArea(_ layout: PlayLayout, width: CGFloat) -> some View {
+        ZStack {
+            Color.black.ignoresSafeArea().contentShape(Rectangle()).onTapGesture { revealOverlay() }
+            if !layout.portrait {
+                // Preserve full-bleed landscape video. Controls remain inside safe insets.
+                viewport.ignoresSafeArea()
+            }
+            VStack(spacing: 0) {
+                if layout.portrait {
+                    viewport.frame(width: width, height: layout.videoHeight).padding(.top, layout.top)
+                }
+                if !session.paused {
+                    toolbar.padding(.horizontal, layout.portrait ? 0 : 6)
+                    Spacer(minLength: 4)
+                    if showControls && overlayVisible {
+                        touchPad.frame(height: layout.padHeight)
+                            .padding(.horizontal, layout.portrait ? 10 : 14)
+                            .padding(.bottom, layout.bottom)
+                    }
+                } else { Spacer(minLength: 0) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            if session.configuring {
+                setupPanel
+            } else if session.paused {
+                VStack(spacing: 6) {
+                    if session.loaded && panel == .settings { toolbar }
+                    pausedContent.padding(12).frame(maxWidth: 450, maxHeight: 430)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                }
+                .frame(maxWidth: 450).padding(12)
+            }
+        }
     }
 
     var body: some View {
         GeometryReader { geometry in
-            let portrait = geometry.size.height > geometry.size.width
-            // Reserve the pad and toolbar even when they fade so the game never jumps.
-            let videoHeight = portrait
-                ? min(geometry.size.width / max(0.1, session.displayAspect),
-                      max(1, geometry.size.height - geometry.safeAreaInsets.bottom - 268))
-                : geometry.size.height
-            ZStack {
-                Color.black.ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { revealOverlay() }
-                VStack(spacing: 0) {
-                    GameScreen(engine: session.engine)
-                        .frame(width: geometry.size.width, height: videoHeight)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                        .overlay {
-                            if !session.paused {
-                                Color.clear.contentShape(Rectangle())
-                                    .onTapGesture { revealOverlay() }
-                                    .accessibilityElement(children: .ignore)
-                                    .accessibilityLabel("Game screen")
-                                    .accessibilityHint("Tap to show the game controls")
-                                    .accessibilityIdentifier("game-viewport")
-                            }
-                        }
-                    if portrait {
-                        if !session.paused {
-                            toolbar
-                            if showControls && overlayVisible {
-                                touchPad.frame(height: 212).padding(.horizontal, 12)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                if !portrait && !session.paused {
-                    VStack(spacing: 0) {
-                        toolbar.padding(.horizontal, max(6, geometry.safeAreaInsets.leading))
-                        Spacer(minLength: 0)
-                        if showControls && overlayVisible {
-                            touchPad.frame(height: min(220, max(0, geometry.size.height - 64)))
-                                .padding(.horizontal, max(14, geometry.safeAreaInsets.leading))
-                                .padding(.bottom, max(12, geometry.safeAreaInsets.bottom))
-                        }
-                    }
-                }
-                if session.configuring {
-                    setupPanel
-                } else if session.paused {
-                    pauseMenu.padding(12).frame(maxWidth: 450, maxHeight: 480)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20)).padding(8)
-                }
-            }
-            .onChange(of: portrait) { _ in revealOverlay() }
-        }.ignoresSafeArea().statusBarHidden()
+            // Read the system's safe proposal. Ignoring the safe area on this
+            // GeometryReader would erase the Dynamic Island and home insets.
+            let layout = PlayLayout(size: geometry.size, aspect: session.displayAspect,
+                                    raised: store.profile.raisedPad ?? false, computer: activeSystem.isComputer)
+            playArea(layout, width: geometry.size.width)
+                .onChange(of: layout.portrait) { _ in clearGameInput(); revealOverlay() }
+        }.statusBarHidden()
             .onAppear { showControls = input.names.isEmpty; session.open(game, store: store, input: input) }
             .onChange(of: dpadMode) { _ in input.clear(); session.engine.clearButtons(); revealOverlay() }
             .onChange(of: session.paused) { _ in revealOverlay() }
@@ -311,19 +389,40 @@ struct PlayerView: View {
             .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in input.clear(); session.pause() }
             .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in input.clear(); session.pause(); showControls = true }
             .alert("Light Retro", isPresented: Binding(get: { session.message != nil }, set: { if !$0 { session.message = nil } })) { Button("OK") { session.message = nil } } message: { Text(session.message ?? "") }
-            .confirmationDialog("Restart this game? Unsaved progress will be lost.", isPresented: $confirmReset, titleVisibility: .visible) { Button("Restart", role: .destructive) { session.engine.resetGame(); session.hasResume = false; session.resume() } }
-            .alert("Exit without saving a new state?", isPresented: $confirmDiscard) {
-                Button("Exit", role: .destructive) { session.stop(input: input); dismiss() }
+            .confirmationDialog("Replace the save in slot \(session.slot)?", isPresented: $confirmOverwrite, titleVisibility: .visible) {
+                Button("Replace save", role: .destructive) { session.saveSlot() }
                 Button("Cancel", role: .cancel) {}
-            } message: { Text("Your previous automatic state and in-game battery saves are kept.") }
+            }
+            .confirmationDialog("Restart this game? Unsaved progress will be lost.", isPresented: $confirmReset, titleVisibility: .visible) { Button("Restart", role: .destructive) { session.engine.resetGame(); session.hasResume = false; session.resume() } }
     }
+    private func modeButton(_ mode: ComputerMode, symbol: String) -> some View {
+        let selected = computerMode == mode
+        return toolbarButton(selected ? "Pad" : mode.rawValue, icon: selected ? "gamecontroller" : symbol, id: "mode-" + mode.rawValue) {
+            changeControls { computerMode = selected ? .joystick : mode }
+        }
+    }
+
     private var systemKeys: some View {
         HStack(spacing: 2) {
-            if activeSystem != .n64 && (activeSystem != .mega || buttons == 6) {
-                let label = activeSystem.isArcade ? "COIN" : (activeSystem == .mega ? "MODE" : "SELECT")
-                SystemKey(label: label, id: 2, width: 52)
+            if activeSystem.isComputer {
+                modeButton(.keyboard, symbol: "keyboard")
+                if activeSystem == .amiga { modeButton(.pointer, symbol: "computermouse") }
+                if activeSystem == .c64 {
+                    toolbarButton("Ports", icon: "arrow.left.arrow.right", id: "swap-ports") {
+                        session.engine.setKey(305, pressed: true)
+                        session.engine.setKey(305, pressed: false)
+                        revealOverlay()
+                    }.accessibilityLabel("Swap joystick ports")
+                }
+                if activeSystem == .bbc { SystemKey(label: "ESC", id: 2, width: 52) }
+            } else {
+                if activeSystem != .n64 && activeSystem != .sms && activeSystem != .sg && activeSystem != .gg && (activeSystem != .mega || buttons == 6) {
+                    let label = activeSystem.isArcade ? "COIN" : (activeSystem == .mega ? "MODE" : "SELECT")
+                    SystemKey(label: label, id: 2, width: 52)
+                }
+                let start = activeSystem == .pce || activeSystem == .pcecd ? "RUN" : (activeSystem == .sms ? "PAUSE" : "START")
+                if activeSystem != .sg { SystemKey(label: start, id: 3, width: 52) }
             }
-            SystemKey(label: activeSystem == .pce || activeSystem == .pcecd ? "RUN" : "START", id: 3, width: 52)
         }
         .accessibilityIdentifier("game-system-keys")
     }
@@ -333,7 +432,7 @@ struct PlayerView: View {
             HStack {
                 Text("\(activeSystem.title) setup").font(.headline)
                 Spacer()
-                Button("Done") { input.clear(); session.resume() }
+                Button("Done") { session.closeSetup() }
                     .frame(minHeight: 44).accessibilityIdentifier("setup-done")
             }.padding(.horizontal)
             if session.options.isEmpty {
@@ -368,50 +467,128 @@ struct PlayerView: View {
         .padding(8)
     }
 
-    private var pauseMenu: some View {
+    @ViewBuilder private var pausedContent: some View {
+        switch panel {
+        case .settings: settingsPanel
+        case .controls: controlsPanel
+        case .exit: exitPanel
+        }
+    }
+
+    private var controlsPanel: some View {
+        VStack(spacing: 10) {
+            Text("Controls").font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Toggle("Touch controls", isOn: $showControls)
+                    controlLayoutOptions
+                    ControlOptions()
+                    if activeSystem == .bbc {
+                        Text("The BBC pad starts with Z and X for left and right, colon and slash for up and down. Change the mapping in Emulator setup. Hold Shift and press Break in Fn to reboot a disk.").font(.caption)
+                    } else if activeSystem.isComputer {
+                        Text("Switch between the pad and Keys while playing. Hold Shift or Ctrl with a second finger. Use Settings to change disks in a playlist.").font(.caption)
+                    }
+                }.padding(4)
+            }
+            Button("Done") { dismissPanel() }
+                .buttonStyle(.borderedProminent)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("controls-done")
+        }
+    }
+
+    private var exitPanel: some View {
+        VStack(spacing: 14) {
+            Text(exitSaveFailed ? "Couldn’t save a resume point" : "Return to library?")
+                .font(.headline)
+            if activeSystem == .bbc && !exitSaveFailed {
+                Text("This machine keeps disk changes only. Save in the game before leaving.").font(.footnote)
+            }
+            if exitSaveFailed {
+                Text("Your manual save slots are untouched. You can keep playing or exit without a new resume point.")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            Button("Keep playing") { dismissPanel() }
+                .buttonStyle(.borderedProminent).accessibilityIdentifier("exit-cancel")
+            Button(exitSaveFailed ? "Exit without a resume point" : "Exit game", role: .destructive) { exitGame() }
+                .buttonStyle(.bordered).accessibilityIdentifier("exit-confirm")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("exit-panel")
+    }
+
+    @ViewBuilder private var arcadeTools: some View {
+        if let set = GameCatalogue.shared.discSet(for: game) {
+            HStack {
+                Button("Check game files") {
+                    do {
+                        let access = try store.accessGame(game)
+                        var selected = game
+                        selected.system = activeSystem
+                        session.message = ArcadeFileCheck.report(game: selected, archive: access.url, set: set)
+                    } catch { session.message = error.localizedDescription }
+                }
+                if activeSystem == .fbneo {
+                    Button("Play with MAME") {
+                        if session.loaded { session.stop(input: input) }
+                        session.open(game, store: store, input: input, useMAME: true)
+                    }
+                }
+            }.buttonStyle(.bordered)
+        }
+    }
+
+    @ViewBuilder private var saveTools: some View {
+        if session.allowsStates {
+            Picker("Save slot", selection: $session.slot) {
+                ForEach(1...3, id: \.self) { Text("Slot \($0)").tag($0) }
+            }.pickerStyle(.segmented)
+            if let date = session.slotDates[session.slot] {
+                Text(date.formatted(date: .abbreviated, time: .shortened)).font(.footnote)
+            } else { Text("Empty slot").font(.footnote).foregroundStyle(.secondary) }
+            HStack {
+                Button("Save state") {
+                    if session.slotDates[session.slot] == nil { session.saveSlot() }
+                    else { confirmOverwrite = true }
+                }.disabled(session.hasResume)
+                Spacer()
+                Button("Load state") { session.loadSlot() }.disabled(session.slotDates[session.slot] == nil)
+            }.buttonStyle(.bordered)
+        } else {
+            Text("Save to disk in the game. BBC Micro has no resume states.").font(.footnote)
+        }
+    }
+
+    private var settingsPanel: some View {
         VStack(spacing: 8) {
             Text(game.displayTitle).font(.headline).lineLimit(1)
-            if let set = GameCatalogue.shared.discSet(for: game) {
-                HStack {
-                    Button("Check game files") {
-                        do {
-                            let access = try store.accessGame(game)
-                            var selected = game
-                            selected.system = activeSystem
-                            session.message = ArcadeFileCheck.report(game: selected, archive: access.url, set: set)
-                        } catch { session.message = error.localizedDescription }
-                    }
-                    if activeSystem == .fbneo {
-                        Button("Play with MAME") {
-                            if session.loaded { session.stop(input: input) }
-                            session.open(game, store: store, input: input, useMAME: true)
-                        }
-                    }
-                }.buttonStyle(.bordered)
-            }
             if session.loaded {
+                if session.hasResume {
+                    Button("Resume saved game") { session.restoreAutomatic() }.buttonStyle(.borderedProminent)
+                }
+                Button(session.hasResume ? "Start fresh" : "Resume game") { resumeGame() }
+                    .buttonStyle(.borderedProminent).accessibilityIdentifier("settings-resume")
                 ScrollView {
                     VStack(spacing: 12) {
-                        if session.hasResume { Button("Resume saved game") { session.restoreAutomatic() }.buttonStyle(.borderedProminent) }
-                        Button(session.hasResume ? "Start fresh" : "Continue playing") { session.hasResume = false; input.clear(); session.resume() }.buttonStyle(.borderedProminent)
-                        Picker("Save slot", selection: $session.slot) { ForEach(1...3, id: \.self) { Text("Slot \($0)").tag($0) } }.pickerStyle(.segmented)
-                        HStack { Button("Save state") { session.saveSlot() }; Spacer(); Button("Load state") { session.loadSlot() } }.buttonStyle(.bordered)
-                        Toggle("Touch controls", isOn: $showControls)
-                        layoutMenu
-                        ControlOptions()
+                        saveTools
+                        if session.engine.diskLabels.count > 1 {
+                            let labels = session.engine.diskLabels
+                            Picker("Disk", selection: Binding(get: { session.selectedDisk }, set: { session.swap($0) })) {
+                                if session.selectedDisk < 0 { Text("Ejected").tag(-1) }
+                                ForEach(labels.indices, id: \.self) { i in Text(labels[i]).tag(i) }
+                            }.pickerStyle(.menu)
+                        }
+                        Toggle("2× fast-forward · muted", isOn: Binding(get: { session.fastForward }, set: { session.setSpeed($0) }))
+                        Button(activeSystem == .arcade ? "MAME setup" : "Emulator setup") {
+                            clearGameInput()
+                            session.openSetup(for: activeSystem)
+                        }.accessibilityIdentifier("emulator-setup")
                         Button("Restart game") { confirmReset = true }
+                        arcadeTools
                     }.padding(4)
                 }
-                Divider()
-                HStack(spacing: 8) {
-                    Button { session.pause(); if session.automaticSave() { session.stop(input: input); dismiss() } } label: {
-                        Text("Save & exit").frame(maxWidth: .infinity, minHeight: 44)
-                    }.buttonStyle(.borderedProminent).accessibilityIdentifier("pause-save-exit")
-                    Button(role: .destructive) { confirmDiscard = true } label: {
-                        Text("Exit without saving").frame(maxWidth: .infinity, minHeight: 44)
-                    }.buttonStyle(.bordered).accessibilityIdentifier("pause-exit-without-saving")
-                }
             } else {
+                arcadeTools
                 Button("Back to games") { dismiss() }.buttonStyle(.borderedProminent)
             }
         }
@@ -428,27 +605,18 @@ private struct TouchControls: View {
     let system: GameSystem
     let count: Int
     let fbneoInputs: [Int]
-    @Binding var dpadMode: Bool
-    let onModeChange: () -> Void
+    let dpadMode: Bool
     @EnvironmentObject private var store: LibraryStore
     var body: some View {
         let face = TouchPad.face(system: system, count: count, fbneoInputs: fbneoInputs)
         GeometryReader { area in
-            let width = area.size.width
-            let height = min(220, area.size.height)
-            let pad = min(158, width * 0.36, height * 0.82)
-            let spacingBudget: CGFloat = 8
-            let columns = (face.map(\.column).max() ?? 0) + 1
-            let rows = (face.map(\.row).max() ?? 0) + 1
-            let shoulders = system == .snes || system == .n64
-            let step = min(store.profile.largeTouchButtons == true ? 66 : 58,
-                           (width - pad - spacingBudget - 10) / columns,
-                           (height - (shoulders ? 48 : 0)) / rows)
-            TouchLayout(system: system, face: face, step: max(1, step), padWidth: pad,
+            let layout = PadLayout(size: area.size, system: system, face: face, large: store.profile.largeTouchButtons == true)
+            TouchLayout(system: system, face: face, step: layout.step, padWidth: layout.diameter,
                         response: store.profile.controlResponse ?? .standard,
                         joypadType: store.profile.touchJoypadType ?? .joystick,
-                        dpadMode: $dpadMode, onModeChange: onModeChange)
-                .frame(maxHeight: height).frame(maxHeight: .infinity, alignment: .bottom)
+                        dpadMode: dpadMode, shoulders: layout.shoulders,
+                        actionsOnLeft: store.profile.actionsOnLeft ?? store.profile.leftHanded)
+                .frame(maxHeight: .infinity, alignment: .bottom)
         }
     }
 }
@@ -460,8 +628,9 @@ private struct TouchLayout: View {
     let padWidth: CGFloat
     let response: ControlResponse
     let joypadType: TouchJoypadType
-    @Binding var dpadMode: Bool
-    let onModeChange: () -> Void
+    let dpadMode: Bool
+    let shoulders: Bool
+    let actionsOnLeft: Bool
     private var stickMode: TouchStickMode {
         if system.isArcade { return .arcade }
         return system == .n64 && !dpadMode ? .analogue : .directional
@@ -469,25 +638,20 @@ private struct TouchLayout: View {
     @EnvironmentObject private var input: ControllerHub
 
     var body: some View {
-        VStack(spacing: 4) {
-            if system == .snes || system == .n64 {
+        VStack(spacing: 8) {
+            if shoulders {
                 HStack {
-                    SystemKey(label: "L", id: 10, width: 48)
-                    if system == .n64 { SystemKey(label: "Z", id: 12, width: 48) }
+                    SystemKey(label: "L", id: 10, width: 76)
                     Spacer()
-                    if system == .n64 {
-                        Button(dpadMode ? "D-PAD" : "STICK") { onModeChange(); dpadMode.toggle(); input.clear() }
-                            .font(.caption2.bold()).buttonStyle(.bordered).tint(.white)
-                    }
-                    SystemKey(label: "R", id: 11, width: 48)
+                    if system == .n64 { SystemKey(label: "Z", id: 12, width: 64); Spacer() }
+                    SystemKey(label: "R", id: 11, width: 76)
                 }
             }
-            Spacer(minLength: 0)
             HStack(alignment: .center, spacing: 0) {
+                if actionsOnLeft { faceButtons; Spacer(minLength: 8) }
                 TouchStick(response: response, mode: stickMode, joypadType: joypadType)
                     .frame(width: padWidth, height: padWidth)
-                Spacer(minLength: 2)
-                faceButtons
+                if !actionsOnLeft { Spacer(minLength: 8); faceButtons }
             }
         }
     }
@@ -506,6 +670,9 @@ private struct TouchLayout: View {
     private func colour(_ button: PadButton) -> Color {
         switch system {
         case .nes, .pce, .pcecd: return .red
+        case .gb, .gbc, .gba: return .pink
+        case .sms, .sg, .gg: return .blue
+        case .amiga, .bbc, .c64: return LightChrome.orange
         case .snes:
             switch button.label { case "X": return .blue; case "Y": return .green; case "A": return .red; default: return .yellow }
         case .n64:
@@ -527,7 +694,7 @@ private struct TouchLayout: View {
             change = { input.setTouchC(id, down: $0) }
         }
         return PadKey(label: button.label, tint: colour(button), down: down,
-                      width: step, height: step, fontSize: min(19, step * 0.4), change: change)
+                      width: step, height: step, fontSize: min(button.label.count > 2 ? 14 : 19, step * 0.4), change: change)
             .accessibilityLabel(system.isArcade ? "Button " + button.label : button.label)
             .accessibilityIdentifier("pad-" + button.label)
     }
@@ -562,20 +729,20 @@ private struct PadKey: View {
             .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(.white)
             .frame(width: max(1, width - 4), height: max(1, height - 4))
             .background {
-                Capsule().fill(.black.opacity(0.60))
-                Capsule().fill(tint.opacity(down ? 0.95 : 0.43))
-                Capsule().strokeBorder(tint.opacity(0.95), lineWidth: down ? 3 : 1.5)
+                Capsule().fill(LightChrome.key.opacity(0.92))
+                Capsule().fill(tint.opacity(down ? 0.89 : 0.16))
+                Capsule().strokeBorder(tint.opacity(down ? 1 : 0.82), lineWidth: down ? 3 : 1.5)
             }
             .frame(width: width, height: height)
-            .opacity(0.76)
             .overlay { TouchButtonSurface(change: change) }
+            .accessibilityAction { change(true); change(false) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label).accessibilityAddTraits(.isButton)
             .onDisappear { change(false) }
     }
 }
 
-private struct TouchButtonSurface: UIViewRepresentable {
+struct TouchButtonSurface: UIViewRepresentable {
     let change: (Bool) -> Void
 
     final class Surface: UIView {
@@ -626,14 +793,33 @@ struct TouchStick: View {
         GeometryReader { proxy in
             let radius = min(proxy.size.width,proxy.size.height) / 2
             ZStack {
-                Circle().fill(.white.opacity(0.10))
-                Circle().strokeBorder(.white.opacity(0.25),lineWidth: 1)
-                Circle().fill(.white.opacity(0.35)).frame(width: 56,height: 56).offset(offset)
-            }.opacity(0.76).contentShape(Rectangle())
+                if joypadType == .dpad {
+                    let arm = radius * 0.72
+                    RoundedRectangle(cornerRadius: 10).fill(LightChrome.key).frame(height: arm)
+                    RoundedRectangle(cornerRadius: 10).fill(LightChrome.key).frame(width: arm)
+                    arrow("up", dx: 0, dy: -1, radius: radius)
+                    arrow("down", dx: 0, dy: 1, radius: radius)
+                    arrow("left", dx: -1, dy: 0, radius: radius)
+                    arrow("right", dx: 1, dy: 0, radius: radius)
+                } else {
+                    Circle().fill(LightChrome.key.opacity(0.78))
+                    Circle().strokeBorder(.white.opacity(0.26),lineWidth: 1)
+                    Circle().strokeBorder(.white.opacity(0.12),lineWidth: 1).padding(radius * 0.25)
+                    Circle().fill(.white.opacity(0.38)).frame(width: 56,height: 56)
+                        .overlay(Circle().fill(LightChrome.orange).frame(width: 6,height: 6)).offset(offset)
+                }
+            }.contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
                     .updating($stickDown) { _, down, _ in down = true }
                     .onChanged { value in
                         input.setStickContact(true)
+                        if joypadType == .dpad {
+                            let direction = PadLayout.direction(x: value.location.x / max(radius, 1) - 1,
+                                                                y: value.location.y / max(radius, 1) - 1)
+                            offset = CGSize(width: CGFloat(direction.0), height: CGFloat(direction.1))
+                            input.moveTouchStick(x: direction.0, y: direction.1, mode: mode, response: response)
+                            return
+                        }
                         if joypadType == .continuous {
                             let direction = movement.move(x: Float(value.location.x), y: Float(value.location.y))
                             offset = CGSize(width: CGFloat(direction.0) * radius * 0.55,
@@ -649,13 +835,21 @@ struct TouchStick: View {
                                              mode: mode, response: response)
                     }.onEnded { _ in centre() })
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(joypadType == .continuous ? "Continuous finger movement" : (mode == .analogue ? "N64 analogue stick" : "Directional joystick"))
+                .accessibilityLabel(joypadType == .dpad ? "D-pad" : joypadType == .continuous ? "Continuous finger movement" : (mode == .analogue ? "N64 analogue stick" : "Directional joystick"))
                 .accessibilityIdentifier("pad-stick")
                 .onChange(of: stickDown) { down in if !down { centre() } }
                 .onChange(of: mode) { _ in centre() }
                 .onChange(of: joypadType) { _ in centre() }
                 .onDisappear { centre() }
         }
+    }
+
+    private func arrow(_ name: String, dx: CGFloat, dy: CGFloat, radius: CGFloat) -> some View {
+        let active = offset.width * dx + offset.height * dy > 0
+        return Image(systemName: "chevron." + name)
+            .font(.system(size: radius * 0.26, weight: .bold))
+            .foregroundStyle(active ? LightChrome.orange : .white)
+            .offset(x: dx * radius * 0.68, y: dy * radius * 0.68)
     }
 
     private func centre() {

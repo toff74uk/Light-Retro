@@ -150,6 +150,19 @@ final class GameCatalogue {
         return game
     }
 
+    // Common TOSEC computer dumps encode the date and publisher together.
+    // Keep disk, side and edition markers visible for standalone images.
+    private static let computerTags = try! NSRegularExpression(
+        pattern: #"^(.+?)\s*\(((?:19|20)\d{2})(?:-\d{2}(?:-\d{2})?)?\)\s*\(([^()]{1,100})\)(.*)$"#)
+    private static func computerMetadata(_ stem: String) -> (title: String, year: String, maker: String?)? {
+        let text = stem as NSString
+        guard let match = computerTags.firstMatch(in: stem, range: NSRange(location: 0, length: text.length)) else { return nil }
+        func field(_ index: Int) -> String { text.substring(with: match.range(at: index)).trimmingCharacters(in: .whitespaces) }
+        let publisher = field(3)
+        return (LibraryRules.cleanTitle(field(1) + " " + field(4)), field(2),
+                publisher.isEmpty || publisher == "-" ? nil : publisher)
+    }
+
     func identify(_ source: Game) -> Game {
         var game = source
         let key = game.romStem.lowercased()
@@ -160,6 +173,11 @@ final class GameCatalogue {
         game.title = Self.displayTitle(canonical: canonical, fileName: game.fileName)
         game.year = record.flatMap { $0.count > 1 ? $0[1] : nil }
         game.maker = record.flatMap { $0.count > 2 ? $0[2] : nil }
+        if game.system.isComputer, let details = Self.computerMetadata(game.romStem) {
+            game.title = details.title
+            game.year = details.year
+            game.maker = details.maker
+        }
         let family = game.system.isArcade ? "arcade" : game.system.rawValue
         game.summary = descriptions[family + "|" + Self.normalise(game.title)]
         return game
@@ -176,8 +194,11 @@ final class GameCatalogue {
             .replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
     }
     static func artworkNames(_ game: Game) -> [String] {
-        let names = [game.customTitle, game.catalogueTitle, Optional(game.romStem), Optional(game.title)].compactMap { $0 }
-        let regional = game.system.isArcade ? [] : names.filter { !$0.contains("(") }.prefix(2).flatMap { name in ["\(name) (USA)", "\(name) (Europe)", "\(name) (Japan)"] }
+        let base = game.system.isComputer ? game.title.replacingOccurrences(
+            of: #"\s*\((?:Disk|Disc|Side)\s+[^)]+\)"#, with: "", options: [.regularExpression, .caseInsensitive]) : nil
+        let names = [game.customTitle, game.catalogueTitle, base, Optional(game.romStem), Optional(game.title)].compactMap { $0 }
+        let regions = game.system == .c64 ? ["Europe", "USA", "USA, Europe"] : ["USA", "Europe", "Japan"]
+        let regional = game.system.isArcade || game.system == .amiga ? [] : names.filter { !$0.contains("(") }.prefix(2).flatMap { name in regions.map { "\(name) (\($0))" } }
         var seen = Set<String>()
         return (names + regional).map { $0.replacingOccurrences(of: #"[&*/:`<>?\\|\"]"#, with: "_", options: .regularExpression).trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && $0.count < 240 && seen.insert($0).inserted }
@@ -191,7 +212,15 @@ final class GameCatalogue {
         case .mega: return ["Sega - Mega Drive - Genesis"]
         case .pce: return ["NEC - PC Engine - TurboGrafx 16"]
         case .pcecd: return ["NEC - PC Engine CD - TurboGrafx-CD"]
-        case .scumm: return []
+        case .amiga: return ["Commodore - Amiga"]
+        case .c64: return ["Commodore - 64"]
+        case .gb: return ["Nintendo - Game Boy"]
+        case .gbc: return ["Nintendo - Game Boy Color"]
+        case .gba: return ["Nintendo - Game Boy Advance"]
+        case .sms: return ["Sega - Master System - Mark III"]
+        case .gg: return ["Sega - Game Gear"]
+        case .sg: return ["Sega - SG-1000"]
+        case .bbc, .scumm: return [] // Local artwork only, no Libretro thumbnail collection.
         }
     }
     static func artworkURLs(_ game: Game) -> [URL] {

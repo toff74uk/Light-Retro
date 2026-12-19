@@ -79,5 +79,52 @@
       "FORCE_GLES3=1",
       "EGL=0"
     ]
+  },
+  {
+    "name": "puae",
+    "repo": "https://github.com/libretro/libretro-uae.git",
+    "commit": "cf9ae8b26fdb9a8c81f49cb4cc2345df9e758c53",
+    "directory": ".",
+    "makefile": "Makefile",
+    "license": "GPL-2.0 and component licences"
+  },
+  {
+    "name": "vice_x64",
+    "repo": "https://github.com/libretro/vice-libretro.git",
+    "commit": "cd72607de795d70fee50b77b8ada053c7847ef55",
+    "directory": ".",
+    "makefile": "Makefile",
+    "license": "GPL-2.0-or-later and component licences",
+    "make_args": [
+      "EMUTYPE=x64"
+    ],
+    "patches": [
+      "ci/patches/vice-user-bios.patch"
+    ]
+  },
+  {
+    "name": "b2",
+    "repo": "https://github.com/zoltanvb/b2-libretro.git",
+    "commit": "13a9eb9d3c1edf84c0af79f009050a3a9a3a0a09",
+    "directory": "src/libretro",
+    "makefile": "Makefile",
+    "license": "GPL-3.0",
+    "patches": [
+      "ci/patches/b2-user-bios.patch"
+    ],
+    "jobs": 2
+  },
+  {
+    "name": "mgba",
+    "repo": "https://github.com/libretro/mgba.git",
+    "commit": "0756cfb071bf1031b60777cfa02efa360a015c32",
+    "directory": ".",
+    "makefile": "../../ci/mgba.mk",
+    "license": "MPL-2.0 and component licences",
+    "patches": ["ci/patches/mgba-ios-deployment.patch"],
+    "recipe_files": [
+      "ci/mgba.mk"
+    ],
+    "output": "build-ios/mgba_libretro.dylib"
   }
 ]

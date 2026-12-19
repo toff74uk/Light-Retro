@@ -2,6 +2,7 @@ import Foundation
 
 enum GameSystem: String, Codable, CaseIterable, Identifiable {
     case arcade, fbneo, nes, n64, snes, mega, pce, pcecd, scumm
+    case amiga, c64, bbc, gb, gbc, gba, sms, gg, sg
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -14,6 +15,15 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .pce: return "PC Engine"
         case .pcecd: return "PC Engine CD"
         case .scumm: return "SCUMM Adventures"
+        case .amiga: return "Amiga"
+        case .c64: return "Commodore 64"
+        case .bbc: return "BBC Micro"
+        case .gb: return "Game Boy"
+        case .gbc: return "Game Boy Colour"
+        case .gba: return "Game Boy Advance"
+        case .sms: return "Master System"
+        case .gg: return "Game Gear"
+        case .sg: return "SG-1000"
         }
     }
     var core: String? {
@@ -22,10 +32,23 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .n64: return "mupen64plus_next"
         case .nes: return "fceumm"
         case .snes: return "snes9x"
-        case .mega: return "genesis_plus_gx"
+        case .mega, .sms, .gg, .sg: return "genesis_plus_gx"
+        case .amiga: return "puae"
+        case .c64: return "vice_x64"
+        case .bbc: return "b2"
+        case .gb, .gbc, .gba: return "mgba"
         case .pce, .pcecd: return "mednafen_pce_fast"
         case .fbneo: return "fbneo"
-        default: return nil
+        case .scumm: return nil
+        }
+    }
+    var isComputer: Bool { self == .amiga || self == .c64 || self == .bbc }
+    var diskExtensions: Set<String> {
+        switch self {
+        case .amiga: return ["adf", "adz", "dms", "fdi"]
+        case .c64: return ["d64", "d71", "d81", "g64", "x64"]
+        case .bbc: return ["ssd", "dsd"]
+        default: return []
         }
     }
     var extensions: Set<String> {
@@ -38,6 +61,15 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .pce: return ["pce", "bin", "zip"]
         case .pcecd: return ["cue", "chd", "ccd"]
         case .scumm: return ["scummvm"]
+        case .amiga: return diskExtensions.union(["lha", "m3u", "zip"])
+        case .c64: return diskExtensions.union(["prg", "p00", "t64", "tap", "crt", "m3u", "zip"])
+        case .bbc: return diskExtensions.union(["zip"])
+        case .gb: return ["gb", "sgb", "zip"]
+        case .gbc: return ["gbc", "zip"]
+        case .gba: return ["gba", "zip"]
+        case .sms: return ["sms", "zip"]
+        case .gg: return ["gg", "zip"]
+        case .sg: return ["sg", "zip"]
         }
     }
     var help: String {
@@ -47,19 +79,32 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .scumm: return "SCUMM engine and pointer controls are planned for a later build."
         case .fbneo: return "Only arcade set names on Light Retro Android’s FBNeo list appear here. Keep the original archive names and place parent sets and BIOS ZIPs beside the games."
         case .pcecd: return "Link a folder containing your disc and all its tracks. Import your syscard3.pce BIOS in Settings."
+        case .amiga: return "Use ADF, ADZ, DMS or FDI floppies, or WHDLoad LHA games. For multiple disks, link the folder with a plain M3U playlist. Add your kick34005.A500 or kick40068.A1200 in Settings for better compatibility."
+        case .c64: return "Add your C64 firmware in Settings. Use D64, D71, D81, G64 or X64 disks, PRG, P00, T64, TAP or CRT files. For multiple disks, link the folder with a plain M3U playlist. Try the other joystick port if a game ignores input."
+        case .bbc: return "Experimental. Add your BBC firmware in Settings, then choose an auto-booting SSD or DSD image. Disk changes are kept for this player. Save states are unavailable."
+        case .gb: return "Use GB or SGB files, or a ZIP containing one game."
+        case .gbc: return "Use GBC files, or a ZIP containing one game."
+        case .gba: return "Use GBA files, or a ZIP containing one game."
+        case .sms: return "Use SMS files, or a ZIP containing one game."
+        case .gg: return "Use GG files, or a ZIP containing one game."
+        case .sg: return "Use SG files, or a ZIP containing one game."
         default: return "Add ROMs or ZIPs containing one game. Folder contents stay in place; a zipped console game is temporarily unpacked when played."
         }
     }
     static func recognises(_ name: String, for system: GameSystem) -> Bool {
         let components = name.replacingOccurrences(of: "\\", with: "/").split(separator: "/")
         guard !components.contains(where: { ["bios", "system", "support", "artwork", "covers"].contains($0.lowercased()) }),
-              components.last?.lowercased() != "syscard3.pce" else { return false }
+              let file = components.last?.lowercased(),
+              !["syscard3.pce", "bios_e.sms", "bios_u.sms", "bios_j.sms", "bios.gg", "bios_md.bin",
+                "bios_cd_e.bin", "bios_cd_j.bin", "bios_cd_u.bin", "gb_bios.bin", "gbc_bios.bin",
+                "gba_bios.bin", "sgb_bios.bin", "basic-901226-01.bin", "kernal-901227-03.bin",
+                "chargen-901225-01.bin", "dos1541ii-251968-03.bin"].contains(file) else { return false }
         let stem = ((name as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased()
         if system == .arcade || system == .fbneo, ["neogeo", "pgm", "cps3", "qsound", "naomi", "awbios", "stvbios", "skns", "cchip", "decocass", "aristmk5"].contains(stem) { return false }
         return system.extensions.contains((name as NSString).pathExtension.lowercased())
     }
     var isArcade: Bool { self == .arcade || self == .fbneo }
-    static var playable: [GameSystem] { allCases.filter { $0.core != nil } }
+    static let playable = allCases.filter { $0.core != nil }
     var aliases: Set<String> {
         switch self {
         case .arcade: return ["mame", "arcade", "arcades"]
@@ -71,19 +116,36 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .pce: return ["pce", "pcengine", "turbografx", "turbografx16", "tg16"]
         case .pcecd: return ["pcecd", "pcenginecd", "turbografxcd", "tgcd", "tg16cd"]
         case .scumm: return ["scumm", "scummvm"]
+        case .amiga: return ["amiga", "commodoreamiga", "amiga500", "amiga1200", "a500", "a1200", "amigaaga", "amigaocs"]
+        case .c64: return ["c64", "c64games", "commodore64", "cbm64", "vice", "vice64"]
+        case .bbc: return ["bbc", "bbcmicro", "bbcmicrocomputer", "acornbbcmicro", "bbcb", "bbcmaster"]
+        case .gb: return ["gb", "sgb", "gameboy", "supergameboy", "nintendogameboy"]
+        case .gbc: return ["gbc", "gameboycolor", "gameboycolour", "nintendogameboycolor", "nintendogameboycolour"]
+        case .gba: return ["gba", "gameboyadvance", "nintendogameboyadvance"]
+        case .sms: return ["sms", "mastersystem", "segamastersystem", "segamastersystemmarkiii", "markiii"]
+        case .gg: return ["gg", "gamegear", "segagamegear"]
+        case .sg: return ["sg", "sg1000", "segasg1000"]
         }
     }
+    private static let foldersByName = Dictionary(uniqueKeysWithValues:
+        playable.flatMap { system in system.aliases.map { ($0, system) } }
+    )
     static func namedFolder(rootName: String, relativePath: String) -> GameSystem? {
         let parts = relativePath.split(separator: "/").dropLast().map(String.init)
         for name in ([rootName] + parts).reversed() {
             let key = name.lowercased().filter { $0.isLetter || $0.isNumber }
-            if let system = playable.first(where: { $0.aliases.contains(key) }) { return system }
+            if let system = foldersByName[key] { return system }
         }
         return nil
     }
     static func detect(rootName: String, relativePath: String) -> GameSystem? {
-        if let system = namedFolder(rootName: rootName, relativePath: relativePath) {
-            return recognises(relativePath, for: system) ? system : nil
+        if let named = namedFolder(rootName: rootName, relativePath: relativePath) {
+            if recognises(relativePath, for: named) { return named }
+            // Many libraries keep all three generations together in "Game Boy".
+            if named == .gb {
+                return [GameSystem.gbc, .gba].first { recognises(relativePath, for: $0) }
+            }
+            return nil
         }
         let ext = (relativePath as NSString).pathExtension.lowercased()
         let system: GameSystem?
@@ -94,6 +156,16 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case "md", "gen", "smd": system = .mega
         case "pce": system = .pce
         case "cue", "ccd", "chd": system = .pcecd
+        case "adf", "adz", "dms", "fdi": system = .amiga
+        case "d64", "d71", "d81", "g64", "x64", "t64", "p00", "prg": system = .c64
+        // TAP, CRT and LHA are shared with unrelated formats. Require a system folder.
+        case "ssd", "dsd": system = .bbc
+        case "gb", "sgb": system = .gb
+        case "gbc": system = .gbc
+        case "gba": system = .gba
+        case "sms": system = .sms
+        case "gg": system = .gg
+        case "sg": system = .sg
         case "zip", "7z": system = .arcade
         default: system = nil
         }
@@ -169,6 +241,7 @@ enum ControlResponse: String, CaseIterable, Codable {
 enum TouchJoypadType: String, CaseIterable, Codable {
     case joystick = "Joystick"
     case continuous = "Continuous finger movement"
+    case dpad = "D-pad"
 }
 
 // Tracks movement between samples, not displacement from the initial touch.
@@ -213,6 +286,8 @@ struct PlayerProfile: Identifiable, Codable {
     var largeTouchButtons: Bool?
     var touchJoypadType: TouchJoypadType?
     var arcadeTouchButtons: [String: Int]?
+    var actionsOnLeft: Bool?
+    var raisedPad: Bool?
 
     var orderedSystems: [GameSystem] {
         let playable = GameSystem.playable
