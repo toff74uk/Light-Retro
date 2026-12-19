@@ -36,6 +36,8 @@ final class LibraryUITests: XCTestCase {
         let coin = app.buttons["COIN"]
         XCTAssertGreaterThanOrEqual(coin.frame.minY, viewport.frame.maxY - 2)
         XCTAssertGreaterThanOrEqual(stick.frame.minY, coin.frame.maxY - 2)
+        XCTAssertLessThan(stick.frame.minY - coin.frame.maxY, 85)
+        let menuY = app.buttons["game-settings"].frame.midY
 
         let centre = CGVector(dx: 0.5, dy: 0.5)
         viewport.coordinate(withNormalizedOffset: centre).tap()
@@ -53,6 +55,7 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["game-settings"].exists)
         XCTAssertTrue(app.buttons["game-controls"].exists)
         XCTAssertTrue(app.buttons["game-exit"].exists)
+        XCTAssertEqual(app.buttons["game-settings"].frame.midY, menuY, accuracy: 2)
         viewport.coordinate(withNormalizedOffset: centre).tap()
         XCTAssertTrue(stick.waitForExistence(timeout: 3))
         // Verify pause remains available after the idle timeout. Landscape

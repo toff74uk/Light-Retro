@@ -339,13 +339,21 @@ struct PlayerView: View {
                     viewport.frame(width: width, height: layout.videoHeight).padding(.top, layout.top)
                 }
                 if !session.paused {
-                    toolbar.padding(.horizontal, layout.portrait ? 0 : 6)
-                    Spacer(minLength: 4)
-                    if showControls && overlayVisible {
-                        touchPad.frame(height: layout.padHeight)
-                            .padding(.horizontal, layout.portrait ? 10 : 14)
-                            .padding(.bottom, layout.bottom)
+                    if layout.portrait { Spacer(minLength: 4) }
+                    VStack(spacing: 0) {
+                        toolbar.padding(.horizontal, layout.portrait ? 0 : 6)
+                        if !layout.portrait { Spacer(minLength: 4) }
+                        if showControls && overlayVisible {
+                            touchPad.frame(height: layout.padHeight)
+                                .padding(.horizontal, layout.portrait ? 10 : 14)
+                                .padding(.bottom, layout.bottom)
+                        } else if layout.portrait && showControls {
+                            // Keep the menu within thumb reach and stationary during a fade.
+                            Color.clear.frame(height: layout.padHeight + layout.bottom).allowsHitTesting(false)
+                        }
                     }
+                    .background((layout.portrait && showControls ? LightChrome.key.opacity(0.46) : Color.clear)
+                        .ignoresSafeArea(edges: .bottom).allowsHitTesting(false))
                 } else { Spacer(minLength: 0) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

@@ -264,7 +264,7 @@ struct LibraryView: View {
             if store.busy { ProgressView().tint(palette.text).scaleEffect(0.7) }
             Text(store.scanStatus.isEmpty ? (controllers.names.isEmpty ? "Tap to select · Double-tap to play · Hold for options" : "D-pad: browse · A: play · X: favourite · Y: full screen · L/R: page") : store.scanStatus).lineLimit(1)
             Spacer(minLength: 2)
-            Text("Light Retro 0.3").lineLimit(1)
+            Text("Light Retro \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.4")").lineLimit(1)
         }.font(.system(size: 9)).opacity(0.85).frame(height: 18)
     }
     private func chooseSection(_ value: String) {
