@@ -28,9 +28,9 @@ An account that cannot create cloud signing certificates may need its signing pe
 
 Open [Actions → Build iPhone app](https://github.com/toff74uk/Light-Retro/actions/workflows/ios.yml). First check that the latest automatic build is green.
 
-Choose **Run workflow**, select `main`, tick **Sign and upload to TestFlight**, then run. The first engine builds can take a while; subsequent runs reuse compiled-core caches. The build number advances automatically.
+Choose **Run workflow**, select the branch you tested, tick **Sign and upload to TestFlight**, then run. The first engine builds can take a while; subsequent runs reuse compiled-core caches. The build number advances automatically.
 
-The workflow first runs tests, compiles the app and all engines, checks the full bundle, then signs and uploads. It stops before uploading if required secrets or a core are missing. Apple then processes the build. In App Store Connect → Light Retro → TestFlight, complete any prompts and add yourself as an internal tester. External testing may require Beta App Review.
+A manual TestFlight run can reuse successful push checks from the same branch and commit for 24 hours. Choose **Repeat all checks** to run them again. If no matching result is available, all checks run before signing. Reuse also requires the full set of engine artifacts from that run. The workflow always creates a fresh archive and verifies the signed bundle before uploading. It stops before uploading if required secrets or a core are missing. Apple then processes the build. In App Store Connect → Light Retro → TestFlight, complete any prompts and add yourself as an internal tester. External testing may require Beta App Review.
 
 ## 4. First device check
 
