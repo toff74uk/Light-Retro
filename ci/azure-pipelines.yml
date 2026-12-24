@@ -1,0 +1,56 @@
+# Manual compatibility checks on the Microsoft-hosted macOS 26 image.
+# For a complete app use .github/workflows/ios.yml on the same branch.
+# Its TestFlight build embeds all 11 cores and verifies the required iOS 27 SDK.
+trigger: none
+pr: none
+
+jobs:
+  - job: RetroCompatibility
+    displayName: Light Retro regression tests and unsigned iOS build
+    timeoutInMinutes: 55
+    pool:
+      vmImage: macOS-26
+    variables:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      BUILD_NUMBER: '$(Build.BuildId)'
+      INCLUDE_CORES: '0'
+    steps:
+      - checkout: self
+        persistCredentials: false
+        fetchDepth: 1
+
+      - bash: |
+          set -euo pipefail
+          bash ci/select_xcode.sh
+          xcrun --sdk iphoneos --show-sdk-version
+          command -v xcodegen >/dev/null || brew install xcodegen
+          command -v xcodegen
+        displayName: Select Xcode 26 and check XcodeGen
+
+      - bash: |
+          set -euo pipefail
+          python3 -m unittest discover -s ci -p 'test_verified_push.py'
+          python3 -m unittest discover -s Tests -p 'test_*.py'
+          swiftc LightRetro/Core/Models.swift LightRetro/Core/GameCatalogue.swift \
+            LightRetro/Core/FolderScanner.swift LightRetro/Core/ComputerMedia.swift \
+            Tests/main.swift -o "$AGENT_TEMPDIRECTORY/library-tests"
+          "$AGENT_TEMPDIRECTORY/library-tests"
+          swiftc LightRetro/Core/Models.swift LightRetro/Core/TouchPad.swift \
+            LightRetro/Core/PlayLayout.swift LightRetro/Core/Firmware.swift \
+            Tests/Controls/main.swift -o "$AGENT_TEMPDIRECTORY/control-tests"
+          "$AGENT_TEMPDIRECTORY/control-tests"
+          for suite in computer_input frame_audio analog_input; do
+            clang++ -std=c++17 -Wall -Wextra "Tests/$suite.cpp" -o "$AGENT_TEMPDIRECTORY/$suite"
+            "$AGENT_TEMPDIRECTORY/$suite"
+          done
+        displayName: Run Python, Swift and C++ regression tests
+
+      - bash: |
+          set -euo pipefail
+          python3 ci/generate_project.py
+          xcodebuild build -quiet -project LightRetro.xcodeproj -scheme LightRetro \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$AGENT_TEMPDIRECTORY/DerivedData" CODE_SIGNING_ALLOWED=NO
+          test -f "$AGENT_TEMPDIRECTORY/DerivedData/Build/Products/Release-iphoneos/LightRetro.app/LightRetro"
+          echo 'Compatibility build only. Use the GitHub iOS workflow for all cores, iOS 27 checks and TestFlight.'
+        displayName: Compile for iOS without bundled engines or signing
